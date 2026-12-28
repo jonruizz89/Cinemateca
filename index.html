@@ -160,16 +160,28 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 'use strict';
 /* ============ ESTADO ============ */
 const DEFAULTS = {collection:[],wishlist:[],lists:[],series:[],settings:{tmdbKey:'',omdbKey:'',region:'ES'}};
+const clone=o=>JSON.parse(JSON.stringify(o));
+function withDefaults(d){const b=clone(DEFAULTS);return{...b,...d,settings:{...b.settings,...((d&&d.settings)||{})}};}
 let S = load();
 function load(){
-  try{const d=JSON.parse(localStorage.getItem('cinemateca'))||{};return{...DEFAULTS,...d,settings:{...DEFAULTS.settings,...(d.settings||{})}};}
-  catch(e){return JSON.parse(JSON.stringify(DEFAULTS));}
+  try{
+    const d=JSON.parse(localStorage.getItem('cinemateca'));
+    if(d)return withDefaults(d);
+  }catch(e){}
+  // sin datos locales no puede haber base de sincronización: parecería que se ha borrado todo
+  try{localStorage.removeItem('cinemateca_base');}catch(e){}
+  return clone(DEFAULTS);
 }
 function save(skipSync){
-  localStorage.setItem('cinemateca',JSON.stringify(S));
-  if(!skipSync){localStorage.setItem('cinemateca_updated',Date.now());scheduleSync();}
+  try{
+    localStorage.setItem('cinemateca',JSON.stringify(S));
+    if(!skipSync)localStorage.setItem('cinemateca_updated',Date.now());
+  }catch(e){toast('⚠️ No se pudo guardar: almacenamiento del navegador lleno');}
+  if(!skipSync)scheduleSync();
   renderNav();
 }
+function isoLocal(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function daysFromNow(n){const d=new Date();d.setDate(d.getDate()+n);return isoLocal(d);}
 const FORMATOS=['Blu-ray','4K UHD','DVD','VHS','Otro'];
 const EDICIONES=['Estándar','Steelbook','Digibook','Mediabook','Digipak','Slipcover','Coleccionista','Limitada','Pack/Box Set','Otra'];
 const TMDB='https://api.themoviedb.org/3';
@@ -198,8 +210,9 @@ function movieBase(m){
     genres:(m.genre_ids||[]).map(g=>GENRES[g]).filter(Boolean).concat((m.genres||[]).map(g=>g.name)),
     country:(m.origin_country&&m.origin_country[0])||(m.production_countries&&m.production_countries[0]&&m.production_countries[0].iso_3166_1)||''};
 }
-function inCollection(id){return S.collection.find(m=>m.id===id);}
-function inWishlist(id){return S.wishlist.find(m=>m.id===id);}
+const isItem=(m,id,tv)=>m.id===id&&!!m.tv===!!tv;
+function inCollection(id,tv){return S.collection.find(m=>isItem(m,id,tv));}
+function inWishlist(id,tv){return S.wishlist.find(m=>isItem(m,id,tv));}
 
 /* ============ NAVEGACIÓN ============ */
 const TABS=[
@@ -222,7 +235,11 @@ function showTab(id){
   $('tab-'+id).classList.add('active');
   ({coleccion:renderColeccion,series:renderSeries,wishlist:renderWishlist,listas:renderListas,buscar:renderBuscar,cartelera:renderCartelera,fisico:renderFisico,ajustes:renderAjustes})[id]();
 }
-function closeModal(){$('modal-bg').classList.remove('open');}
+function closeModal(){
+  const was=$('modal-bg').classList.contains('open');
+  $('modal-bg').classList.remove('open');
+  if(was&&['coleccion','series','wishlist','listas'].includes(currentTab))showTab(currentTab);
+}
 function openModal(html){$('modal-body').innerHTML=html;$('modal-bg').classList.add('open');$('modal-bg').scrollTop=0;}
 
 /* ============ TARJETAS ============ */
@@ -230,7 +247,7 @@ function cardHTML(m,opts={}){
   const ed=m.editions&&m.editions[0];
   const fmt=ed?esc(ed.format):'';
   const poster=m.poster?`<img loading="lazy" src="${IMG+m.poster}" alt="">`:`<div class="noposter">🎬</div>`;
-  const watched=opts.showWatched?`<button class="watched-btn" title="Visto/No visto" onclick="event.stopPropagation();toggleWatched(${m.id})">${m.watched?'✅':'👁️'}</button>`:'';
+  const watched=opts.showWatched?`<button class="watched-btn" title="Visto/No visto" onclick="event.stopPropagation();toggleWatched(${m.id},${!!m.tv})">${m.watched?'✅':'👁️'}</button>`:'';
   return `<div class="card" onclick="${m.tv?'openFichaTV':'openFicha'}(${m.id})">
     <div class="ribbons">
       ${m.tmdbRating?`<span class="pill rate">★ ${m.tmdbRating}</span>`:'<span></span>'}
@@ -258,12 +275,18 @@ function sortMovies(arr,sort,dir){
       default:return m.dateAdded||0;
     }
   };
-  return [...arr].sort((a,b)=>{const x=v(a),y=v(b);return (x<y?-1:x>y?1:0)*dir;});
+  const vacio=x=>x===''||x===0||x===Infinity;
+  return [...arr].sort((a,b)=>{
+    const x=v(a),y=v(b);
+    if(vacio(x)!==vacio(y))return vacio(x)?1:-1; // sin dato, siempre al final
+    const c=typeof x==='string'?x.localeCompare(y,'es',{numeric:true}):(x<y?-1:x>y?1:0);
+    return c*dir;
+  });
 }
 function filterControls(prefix,f,showFormat){
   const allGenres=[...new Set([...S.collection,...S.wishlist].flatMap(m=>m.genres||[]))].sort();
   return `<div class="toolbar">
-    <input type="text" placeholder="Filtrar por título…" value="${esc(f.text)}" oninput="${prefix}F('text',this.value)">
+    <input type="text" id="${prefix}-text" placeholder="Filtrar por título…" value="${esc(f.text)}" oninput="${prefix}F('text',this.value)">
     <select onchange="${prefix}F('genre',this.value)">
       <option value="">Género: todos</option>
       ${allGenres.map(g=>`<option ${f.genre===g?'selected':''}>${esc(g)}</option>`).join('')}
@@ -297,7 +320,12 @@ function applyFilters(arr,f){
     (f.watched===''||!!m.watched===(f.watched==='1'))
   );
 }
-function colF(k,v){if(k==='dir')colFilters.dir*=-1;else colFilters[k]=v;renderColeccion();}
+function keepFocus(id,render){
+  const pos=$(id)&&$(id).selectionStart;
+  render();
+  const i=$(id);if(i){i.focus();try{i.setSelectionRange(pos,pos);}catch(e){}}
+}
+function colF(k,v){if(k==='dir')colFilters.dir*=-1;else colFilters[k]=v;if(k==='text')keepFocus('col-text',renderColeccion);else renderColeccion();}
 function renderColeccion(){
   const el=$('tab-coleccion');
   const arr=sortMovies(applyFilters(S.collection,colFilters),colFilters.sort,colFilters.dir);
@@ -316,16 +344,16 @@ function renderColeccion(){
     </div>
     ${filterControls('col',colFilters,true)}
     ${arr.length?`<div class="grid">${arr.map(m=>cardHTML(m,{showWatched:true})).join('')}</div>`
-      :`<div class="empty"><div class="big">📀</div>Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.</div>`}`;
+      :`<div class="empty"><div class="big">📀</div>${S.collection.length?'Ninguna película coincide con los filtros.':'Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.'}</div>`}`;
 }
-function toggleWatched(id){
-  const m=inCollection(id)||inWishlist(id);
-  if(m){m.watched=!m.watched;save();showTab(currentTab);}
+function toggleWatched(id,tv){
+  const m=inCollection(id,tv)||inWishlist(id,tv);
+  if(m){m.watched=!m.watched;save();if(currentTab!=='buscar')showTab(currentTab);}
 }
 
 /* ============ WISHLIST ============ */
 let wishFilters={text:'',genre:'',format:'',watched:'',sort:'dateAdded',dir:-1};
-function wishF(k,v){if(k==='dir')wishFilters.dir*=-1;else wishFilters[k]=v;renderWishlist();}
+function wishF(k,v){if(k==='dir')wishFilters.dir*=-1;else wishFilters[k]=v;if(k==='text')keepFocus('wish-text',renderWishlist);else renderWishlist();}
 function renderWishlist(){
   const el=$('tab-wishlist');
   const arr=sortMovies(applyFilters(S.wishlist,wishFilters),wishFilters.sort,wishFilters.dir);
@@ -334,7 +362,7 @@ function renderWishlist(){
       <button class="btn" onclick="showTab('buscar')">＋ Añadir</button></div>
     ${filterControls('wish',wishFilters,false)}
     ${arr.length?`<div class="grid">${arr.map(m=>cardHTML(m)).join('')}</div>`
-      :`<div class="empty"><div class="big">🛒</div>Aún no tienes películas en tu lista de deseos.</div>`}`;
+      :`<div class="empty"><div class="big">🛒</div>${S.wishlist.length?'Ninguna película coincide con los filtros.':'Aún no tienes películas en tu lista de deseos.'}</div>`}`;
 }
 
 /* ============ LISTAS ============ */
@@ -385,13 +413,16 @@ function addToList(movieData){
   const n=prompt('¿A qué lista? Escribe el número:\n'+opts);
   const l=S.lists[parseInt(n)-1];
   if(!l)return;
-  if(l.movies.find(m=>m.id===movieData.id)){toast('Ya está en esa lista');return;}
+  if(l.movies.find(m=>isItem(m,movieData.id,movieData.tv))){toast('Ya está en esa lista');return;}
   l.movies.push({...movieData,dateAdded:Date.now()});
   save();toast('Añadida a «'+l.name+'»');
 }
 
 /* ============ EDICIONES ============ */
-function editionFormHTML(movieId,ed={},idx=-1){
+function fichaFn(tv){return tv?'openFichaTV':'openFicha';}
+let pendingEAN=''; // último código escaneado, se rellena en la edición nueva
+function editionFormHTML(movieId,ed={},idx=-1,tv=false){
+  if(idx<0&&pendingEAN)ed={...ed,barcode:pendingEAN};
   return `<h3>${idx>=0?'Editar':'Nueva'} edición física</h3>
   <div class="form-grid">
     <label>Formato<select id="ed-format">${FORMATOS.map(f=>`<option ${ed.format===f?'selected':''}>${f}</option>`).join('')}</select></label>
@@ -403,44 +434,59 @@ function editionFormHTML(movieId,ed={},idx=-1){
     <label class="full">Notas (extras, estado, idiomas…)<textarea id="ed-notes" rows="2">${esc(ed.notes||'')}</textarea></label>
   </div>
   <div class="actions">
-    <button class="btn" onclick="saveEdition(${movieId},${idx})">Guardar</button>
-    <button class="btn2" onclick="openFicha(${movieId})">Cancelar</button>
+    <button class="btn" onclick="saveEdition(${movieId},${idx},${!!tv})">Guardar</button>
+    <button class="btn2" onclick="${fichaFn(tv)}(${movieId})">Cancelar</button>
   </div>`;
 }
 let pendingMovie=null; // película aún no en colección al añadir edición
-function saveEdition(movieId,idx){
+function editEdition(id,idx,tv){const m=inCollection(id,tv);if(m)openModal(editionFormHTML(id,m.editions[idx],idx,tv));}
+function editionsHTML(m,tv){
+  if(!m||!m.editions)return '';
+  return `<h3>Mis ediciones</h3><div class="ed-list">
+    ${m.editions.map((e,i)=>`<div class="ed-item">
+      <div><div class="ed-main">${esc(e.format)} · ${esc(e.type)}</div>
+      <div class="ed-sub">${e.price!=null?(+e.price).toFixed(2)+' € · ':''}${esc(e.store||'')}${e.discs>1?` · ${e.discs} discos`:''}${e.barcode?` · EAN ${esc(e.barcode)}`:''}${e.notes?` · ${esc(e.notes)}`:''}</div></div>
+      <div style="display:flex;gap:6px">
+        <button class="btn2 btn-sm" onclick="editEdition(${m.id},${i},${!!tv})">✎</button>
+        <button class="btn-danger btn-sm" onclick="deleteEdition(${m.id},${i},${!!tv})">🗑</button>
+      </div></div>`).join('')}
+    <button class="btn2" onclick="pendingMovie=null;openModal(editionFormHTML(${m.id},{},-1,${!!tv}))">＋ Añadir otra edición</button>
+  </div>`;
+}
+function saveEdition(movieId,idx,tv){
   const ed={format:$('ed-format').value,type:$('ed-type').value,price:$('ed-price').value?+$('ed-price').value:null,
     store:$('ed-store').value.trim(),barcode:$('ed-barcode').value.trim(),discs:+$('ed-discs').value||1,notes:$('ed-notes').value.trim()};
-  let m=inCollection(movieId);
+  let m=inCollection(movieId,tv);
   if(!m){
     if(!pendingMovie||pendingMovie.id!==movieId){toast('Error: película no encontrada');return;}
     m={...pendingMovie,watched:false,faRating:null,editions:[],dateAdded:Date.now()};
     S.collection.push(m);
-    S.wishlist=S.wishlist.filter(w=>w.id!==movieId); // si estaba en deseos, sale
+    S.wishlist=S.wishlist.filter(w=>!isItem(w,movieId,tv)); // si estaba en deseos, sale
   }
   if(idx>=0)m.editions[idx]=ed;else m.editions.push(ed);
-  save();toast('Edición guardada');openFicha(movieId);
+  if(ed.barcode===pendingEAN)pendingEAN='';
+  save();toast('Edición guardada');window[fichaFn(tv)](movieId);
 }
-function deleteEdition(movieId,idx){
-  const m=inCollection(movieId);
-  if(!m)return;
+function deleteEdition(movieId,idx,tv){
+  const m=inCollection(movieId,tv);
+  if(!m||!confirm('¿Eliminar esta edición?'))return;
   m.editions.splice(idx,1);
   if(!m.editions.length&&confirm('Era la última edición. ¿Quitar la película de la colección?')){
-    S.collection=S.collection.filter(x=>x.id!==movieId);save();closeModal();showTab('coleccion');return;
+    S.collection=S.collection.filter(x=>x!==m);save();closeModal();showTab('coleccion');return;
   }
-  save();openFicha(movieId);
+  save();window[fichaFn(tv)](movieId);
 }
-function removeFromCollection(id){
+function removeFromCollection(id,tv){
   if(!confirm('¿Quitar de la colección?'))return;
-  S.collection=S.collection.filter(m=>m.id!==id);save();closeModal();showTab(currentTab);
+  S.collection=S.collection.filter(m=>!isItem(m,id,tv));save();closeModal();showTab(currentTab);
 }
 function addToWishlist(data){
-  if(inWishlist(data.id)){toast('Ya está en deseos');return;}
+  if(inWishlist(data.id,data.tv)){toast('Ya está en deseos');return;}
   S.wishlist.push({...data,dateAdded:Date.now()});
   save();toast('Añadida a deseos ❤️');
 }
-function removeFromWishlist(id){
-  S.wishlist=S.wishlist.filter(m=>m.id!==id);save();toast('Quitada de deseos');closeModal();showTab(currentTab);
+function removeFromWishlist(id,tv){
+  S.wishlist=S.wishlist.filter(m=>!isItem(m,id,tv));save();toast('Quitada de deseos');closeModal();showTab(currentTab);
 }
 
 /* ============ FICHA DE PELÍCULA ============ */
@@ -504,17 +550,7 @@ async function openFicha(id){
       </div>
     </div>
   </div>
-  ${local&&local.editions?`<h3>Mis ediciones</h3>
-    <div class="ed-list">
-      ${local.editions.map((e,i)=>`<div class="ed-item">
-        <div><div class="ed-main">${esc(e.format)} · ${esc(e.type)}</div>
-        <div class="ed-sub">${e.price!=null?(+e.price).toFixed(2)+' € · ':''}${esc(e.store||'')}${e.discs>1?` · ${e.discs} discos`:''}${e.barcode?` · EAN ${esc(e.barcode)}`:''}${e.notes?` · ${esc(e.notes)}`:''}</div></div>
-        <div style="display:flex;gap:6px">
-          <button class="btn2 btn-sm" onclick='openModal(editionFormHTML(${id},${JSON.stringify(e).replace(/'/g,"&#39;")},${i}))'>✎</button>
-          <button class="btn-danger btn-sm" onclick="deleteEdition(${id},${i})">🗑</button>
-        </div></div>`).join('')}
-      <button class="btn2" onclick="pendingMovie=null;openModal(editionFormHTML(${id}))">＋ Añadir otra edición</button>
-    </div>`:''}
+  ${editionsHTML(local,false)}
   ${provGroups.length?`<h3>Dónde verla (datos JustWatch · ${S.settings.region})</h3>
     ${provGroups.map(([k,t])=>`<div style="margin-bottom:8px"><div style="font-size:12px;color:var(--txt2);margin-bottom:4px">${t}</div>
       <div class="providers">${prov[k].map(p=>`<img src="${IMGP+p.logo_path}" title="${esc(p.provider_name)}" alt="${esc(p.provider_name)}">`).join('')}</div></div>`).join('')}
@@ -611,7 +647,7 @@ async function renderCartelera(){
       tmdb('/movie/now_playing',{region:reg}),
       tmdb('/movie/upcoming',{region:reg})
     ]);
-    const today=new Date().toISOString().slice(0,10);
+    const today=todayISO();
     const upcoming=up.results.filter(m=>m.release_date>today);
     el.innerHTML=`<h2>Cartelera (${reg})</h2>
       <div class="seccion"><h3>🎟️ En cines ahora</h3>
@@ -632,10 +668,7 @@ async function renderFisico(){
   el.innerHTML='<h2>Lanzamientos en físico</h2><div style="color:var(--txt2)">Cargando…</div>';
   if(!S.settings.tmdbKey){el.innerHTML='<h2>Lanzamientos en físico</h2><div class="note">⚠️ Configura tu clave de TMDB en <b>⚙️ Ajustes</b>.</div>';return;}
   const reg=S.settings.region;
-  const d=new Date(),iso=x=>x.toISOString().slice(0,10);
-  const hoy=iso(d);
-  const hace7=iso(new Date(d-7*864e5));
-  const en90=iso(new Date(+d+90*864e5));
+  const hoy=todayISO(),hace7=daysFromNow(-7),en90=daysFromNow(90);
   const disc=p=>tmdb('/discover/movie',{with_release_type:'5',region:reg,sort_by:'release_date.desc',...p});
   try{
     const [semana,proximos]=await Promise.all([
@@ -659,68 +692,93 @@ async function renderFisico(){
 }
 
 /* ============ ESCÁNER ============ */
-let scanStream=null,scanTimer=null;
+let scanStream=null,scanTimer=null,zxReader=null;
 function openScanner(){
-  const supported='BarcodeDetector' in window;
   openModal(`<h3 style="margin-top:0">📷 Escanear código de barras</h3>
-    ${supported?`<video id="scanner-video" autoplay playsinline muted></video>
-      <p style="font-size:13px;color:var(--txt2);margin-top:8px">Apunta al código EAN de la carátula. Si la cámara no se activa, abre la app desde <b>http://localhost</b> o HTTPS (requisito del navegador).</p>`
-      :`<div class="note">Tu navegador no soporta detección de códigos (usa Chrome/Edge). Puedes introducir el EAN a mano:</div>`}
+    <video id="scanner-video" autoplay playsinline muted></video>
+    <p style="font-size:13px;color:var(--txt2);margin-top:8px">Apunta al código de barras de la carátula, con buena luz y a un palmo de distancia.</p>
     <div class="toolbar" style="margin-top:10px">
-      <input type="text" id="ean-input" placeholder="O escribe el EAN aquí…" onkeydown="if(event.key==='Enter')lookupEAN(this.value)">
-      <button class="btn" onclick="lookupEAN($('ean-input').value)">Buscar EAN</button>
+      <input type="text" id="ean-input" inputmode="numeric" placeholder="O escribe el código aquí…" onkeydown="if(event.key==='Enter')lookupEAN(this.value)">
+      <button class="btn" onclick="lookupEAN($('ean-input').value)">Buscar código</button>
     </div>
     <div id="scan-result"></div>`);
-  if(supported)startScan();
+  startScan();
+}
+function loadZXing(){
+  if(window.ZXing)return Promise.resolve();
+  return new Promise((ok,ko)=>{const s=document.createElement('script');s.src='zxing.min.js';s.onload=ok;s.onerror=()=>ko(new Error('lector'));document.head.appendChild(s);});
+}
+function onCode(code){
+  if(!$('ean-input'))return;
+  stopScan();$('ean-input').value=code;lookupEAN(code);
 }
 async function startScan(){
+  const v=$('scanner-video');
   try{
-    scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-    const v=$('scanner-video');v.srcObject=scanStream;
-    const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a']});
-    scanTimer=setInterval(async()=>{
-      if(!v.videoWidth)return;
-      try{
-        const codes=await det.detect(v);
-        if(codes.length){stopScan(false);$('ean-input').value=codes[0].rawValue;lookupEAN(codes[0].rawValue);}
-      }catch(e){}
-    },400);
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}}});
+    if(!v.isConnected||!$('modal-bg').classList.contains('open')){stream.getTracks().forEach(t=>t.stop());return;}
+    scanStream=stream;v.srcObject=stream;
+    let native=false;
+    try{native='BarcodeDetector' in window&&(await BarcodeDetector.getSupportedFormats()).includes('ean_13');}catch(e){}
+    if(native){
+      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a']});
+      if(!scanStream)return;
+      scanTimer=setInterval(async()=>{
+        if(!v.videoWidth)return;
+        try{const c=await det.detect(v);if(c.length&&scanStream)onCode(c[0].rawValue);}catch(e){}
+      },300);
+    }else{ // Safari / iPhone
+      await loadZXing();
+      if(!scanStream)return;
+      const F=ZXing.BarcodeFormat;
+      const reader=new ZXing.MultiFormatReader();
+      reader.setHints(new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A]],[ZXing.DecodeHintType.TRY_HARDER,true]]));
+      const cv=document.createElement('canvas');
+      scanTimer=setInterval(()=>{
+        if(!v.videoWidth)return;
+        const code=zxDecode(reader,cv,v,v.videoWidth,v.videoHeight);
+        if(code)onCode(code);
+      },300);
+    }
   }catch(e){
-    const r=$('scan-result');if(r)r.innerHTML='<div class="note">No se pudo acceder a la cámara ('+esc(e.name)+'). Introduce el EAN a mano o abre la app vía localhost/HTTPS.</div>';
+    stopScan();
+    const r=$('scan-result');
+    if(r)r.innerHTML='<div class="note">No se pudo usar la cámara ('+esc(e.name)+'). Revisa el permiso de cámara del navegador o escribe el código a mano.</div>';
   }
 }
-function stopScan(closeVideo=true){
+function zxDecode(reader,cv,src,w,h){
+  cv.width=w;cv.height=h;
+  cv.getContext('2d',{willReadFrequently:true}).drawImage(src,0,0,w,h);
+  try{
+    const lum=new ZXing.HTMLCanvasElementLuminanceSource(cv);
+    return reader.decodeWithState(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(lum))).getText();
+  }catch(e){return null;}
+}
+function stopScan(){
   if(scanTimer){clearInterval(scanTimer);scanTimer=null;}
   if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null;}
-  if(closeVideo){const v=$('scanner-video');if(v)v.srcObject=null;}
+  const v=$('scanner-video');if(v){v.srcObject=null;v.style.display='none';}
 }
 const _closeModal=closeModal;
 closeModal=function(){stopScan();_closeModal();};
-async function lookupEAN(ean){
-  ean=(ean||'').trim();
+function searchFromScan(title){
+  title=(title||'').trim();if(!title)return;
+  closeModal();searchType='movie';lastSearch=title;showTab('buscar');
+}
+function lookupEAN(ean){
+  ean=(ean||'').replace(/\D/g,'');
   if(!ean)return;
   const box=$('scan-result');
-  box.innerHTML='<div style="color:var(--txt2);padding:12px">Consultando EAN '+esc(ean)+'…</div>';
-  let title='';
-  try{
-    const r=await fetch('https://api.upcitemdb.com/prod/trial/lookup?upc='+encodeURIComponent(ean));
-    const d=await r.json();
-    if(d.items&&d.items.length)title=d.items[0].title||'';
-  }catch(e){}
-  if(title){
-    // limpia sufijos típicos: [Blu-ray], (4K UHD), etc.
-    const clean=title.replace(/[\[\(].*?[\]\)]/g,'').replace(/blu-?ray|4k|uhd|dvd|edición.*$|steelbook/gi,'').trim();
-    box.innerHTML=`<div class="note">Producto: <b>${esc(title)}</b><br>Buscando «${esc(clean)}» en TMDB… <em>Recuerda guardar el EAN ${esc(ean)} en la edición.</em></div>`;
-    try{
-      const d=await tmdb('/search/movie',{query:clean});
-      if(d.results.length){box.innerHTML+=`<div class="grid" style="margin-top:10px">${d.results.slice(0,8).map(m=>cardHTML(movieBase(m))).join('')}</div>`;return;}
-    }catch(e){}
-    box.innerHTML+='<div class="empty" style="margin-top:10px">Sin coincidencias en TMDB. Prueba la búsqueda manual.</div>';
-  }else{
-    box.innerHTML=`<div class="note">No se encontró el EAN <b>${esc(ean)}</b> en la base de datos de códigos (límite gratuito o producto no registrado).<br>Busca la película por título y guarda el EAN en su edición para futuras consultas.</div>
-    <div class="toolbar" style="margin-top:8px"><input type="text" id="ean-title" placeholder="Título de la película…" onkeydown="if(event.key==='Enter'){closeModal();showTab('buscar');setTimeout(()=>{$('search-input').value=this.value;doSearch(this.value)},100)}">
-    <button class="btn" onclick="const v=$('ean-title').value;closeModal();showTab('buscar');setTimeout(()=>{$('search-input').value=v;doSearch(v)},100)">Buscar título</button></div>`;
+  const own=S.collection.filter(m=>(m.editions||[]).some(e=>(e.barcode||'').replace(/\D/g,'').replace(/^0+/,'')===ean.replace(/^0+/,'')));
+  if(own.length){
+    box.innerHTML=`<div class="note">✅ <b>Ya la tienes</b> en tu colección:</div><div class="grid" style="margin-top:10px">${own.map(m=>cardHTML(m)).join('')}</div>`;
+    return;
   }
+  pendingEAN=ean;
+  box.innerHTML=`<div class="note">Código <b>${esc(ean)}</b>: no está en tu colección. Escribe el título y, al añadir la edición, el código se rellenará solo.</div>
+    <div class="toolbar" style="margin-top:8px"><input type="text" id="ean-title" placeholder="Título de la película…" onkeydown="if(event.key==='Enter')searchFromScan(this.value)">
+    <button class="btn" onclick="searchFromScan($('ean-title').value)">Buscar título</button></div>
+    <a target="_blank" rel="noopener" style="font-size:13px" href="https://www.google.com/search?q=${ean}">¿Qué edición es? Buscar el código en Google ↗</a>`;
 }
 
 /* ============ SERIES (tipo TV Time) ============ */
@@ -732,12 +790,14 @@ function tvBase(m){
     country:(m.origin_country||[])[0]||''};
 }
 function epKey(s,e){return s+'x'+e;}
-function todayISO(){return new Date().toISOString().slice(0,10);}
+function todayISO(){return isoLocal(new Date());}
 function seriesStats(rec){
-  const watched=Object.keys(rec.eps||{}).length;
-  const total=rec.totalEps||0;
-  const upToDate=rec.lastEp?!!((rec.eps||{})[epKey(rec.lastEp.s,rec.lastEp.e)]):(total>0&&watched>=total);
-  return {watched,total,upToDate};
+  const eps=rec.eps||{},watched=Object.keys(eps).length,total=rec.totalEps||0,l=rec.lastEp;
+  // pendientes = solo capítulos ya emitidos (los futuros no cuentan)
+  let aired=total;
+  if(l)aired=(rec.seasonsMeta||[]).filter(s=>s.n<l.s).reduce((n,s)=>n+s.count,0)+l.e;
+  const upToDate=l?!!eps[epKey(l.s,l.e)]:watched>=total;
+  return {watched,total,upToDate,pending:upToDate?0:Math.max(1,aired-watched)};
 }
 function tvStatus(s){return {'Returning Series':'En emisión','In Production':'En producción','Planned':'Anunciada','Ended':'Finalizada','Canceled':'Cancelada','Pilot':'Piloto'}[s]||s||'';}
 function daysUntil(dateStr){
@@ -772,13 +832,13 @@ function unfollowSeries(id){
   save();closeModal();if(currentTab==='series')renderSeries();
 }
 function seriesCardHTML(rec){
-  const {watched,total,upToDate}=seriesStats(rec);
+  const {watched,total,upToDate,pending}=seriesStats(rec);
   const pct=total?Math.min(100,Math.round(watched/total*100)):0;
   const poster=rec.poster?`<img loading="lazy" src="${IMG+rec.poster}" alt="">`:`<div class="noposter">📺</div>`;
   return `<div class="card" onclick="openFichaTV(${rec.id})">
     <div class="ribbons">
       ${rec.tmdbRating?`<span class="pill rate">★ ${rec.tmdbRating}</span>`:'<span></span>'}
-      <span class="pill ${upToDate?'seen':'unseen'}">${upToDate?'Al día':(total-watched)+' pend.'}</span>
+      <span class="pill ${upToDate?'seen':'unseen'}">${upToDate?'Al día':pending+' pend.'}</span>
     </div>
     ${poster}
     <div class="cinfo">
@@ -793,7 +853,7 @@ let seriesRefreshing=false;
 async function renderSeries(){
   const el=$('tab-series');
   const hoy=todayISO();
-  const hace7=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
+  const hace7=daysFromNow(-7);
   // Próximos capítulos de series seguidas
   const upcoming=S.series.filter(r=>r.nextEp&&r.nextEp.airDate&&r.nextEp.airDate>=hoy)
     .sort((a,b)=>a.nextEp.airDate<b.nextEp.airDate?-1:1);
@@ -816,7 +876,7 @@ async function renderSeries(){
       ${recientes.map(r=>`<div class="next-row" onclick="openFichaTV(${r.id})">
         ${r.poster?`<img src="${IMGP+r.poster}">`:'<div class="noposter" style="width:42px;height:63px;font-size:18px;border-radius:6px">📺</div>'}
         <div><b>${esc(r.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${r.lastEp.s}x${String(r.lastEp.e).padStart(2,'0')} · ${esc(r.lastEp.name||'')}</div></div>
-        <div class="when">¡Ya disponible!<br>${fmtDate(r.lastEp.airDate)}</div>
+        <div class="when">${seriesStats(r).pending>1?seriesStats(r).pending+' pendientes':'¡Ya disponible!'}<br>${fmtDate(r.lastEp.airDate)}</div>
       </div>`).join('')}</div>`:''}
     ${upcoming.length?`<div class="seccion"><h3>📅 Próximas emisiones</h3>
       ${upcoming.map(r=>`<div class="next-row" onclick="openFichaTV(${r.id})">
@@ -833,10 +893,10 @@ async function renderSeries(){
   if(!seriesRefreshing&&S.settings.tmdbKey){
     const stale=S.series.filter(r=>!r.fetchedAt||Date.now()-r.fetchedAt>12*3600e3);
     if(stale.length){
-      seriesRefreshing=true;
-      Promise.allSettled(stale.map(r=>refreshSeriesRec(r))).then(()=>{
-        seriesRefreshing=false;save();
-        if(currentTab==='series')renderSeries();
+      seriesRefreshing=true;syncHold++;
+      pool(stale,r=>refreshSeriesRec(r),6).then(()=>{
+        seriesRefreshing=false;syncHold--;save(true);
+        if(currentTab==='series'&&stale.some(r=>Date.now()-(r.fetchedAt||0)<6e5))renderSeries();
       });
     }
   }
@@ -852,8 +912,8 @@ async function openFichaTV(id){
     openModal(`<div class="empty">No se pudo cargar la ficha.${e.message==='NOKEY'?' Configura tu clave de TMDB en ⚙️ Ajustes.':''}</div>`);
     return;
   }
-  const rec=inSeries(id);
-  if(rec){try{await refreshSeriesRec(rec,d);save();}catch(e){}}
+  const rec=inSeries(id),local=inCollection(id,true);
+  if(rec){try{await refreshSeriesRec(rec,d);save(true);}catch(e){}}
   const base=tvBase(d);
   const creators=(d.created_by||[]).map(c=>c.name).join(', ');
   const cast=(d.credits&&d.credits.cast||[]).slice(0,12);
@@ -881,10 +941,13 @@ async function openFichaTV(id){
       <div class="actions">
         ${rec?`<button class="btn2" onclick="unfollowSeries(${id})">📺 Siguiendo · dejar</button>`
           :`<button class="btn" onclick='followSeries(${JSON.stringify(base).replace(/'/g,"&#39;")})'>＋ Seguir serie</button>`}
+        ${local?`<button class="btn2" onclick="removeFromCollection(${id},true)">✓ En colección · quitar</button>`
+          :`<button class="btn2" onclick='pendingMovie=${JSON.stringify(base).replace(/'/g,"&#39;")};openModal(editionFormHTML(${id},{},-1,true))'>＋ Colección física</button>`}
         <button class="btn2" onclick='addToList(${JSON.stringify(base).replace(/'/g,"&#39;")})'>＋ Lista</button>
       </div>
     </div>
   </div>
+  ${editionsHTML(local,true)}
   <h3>Temporadas ${rec?`· <span id="tv-count-${id}">${st.watched}/${st.total}</span> capítulos vistos`:''}</h3>
   ${!rec?'<div class="note">Pulsa «＋ Seguir serie» para poder marcar capítulos vistos.</div>':''}
   ${seasons.map(s=>{
@@ -1040,7 +1103,7 @@ create policy "cada usuario solo su fila"
         <button class="btn2" onclick="exportData()">⬇️ Exportar JSON</button>
         <button class="btn2" onclick="$('import-file').click()">⬆️ Importar JSON</button>
         <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(this)">
-        <button class="btn-danger" onclick="if(confirm('¿Borrar TODOS los datos?')){localStorage.removeItem('cinemateca');location.reload()}">Borrar todo</button>
+        <button class="btn-danger" onclick="if(confirm('¿Borrar los datos de ESTE dispositivo y cerrar sesión? La copia de la nube no se toca.')){['','_base','_session','_updated','_lastsync'].forEach(k=>localStorage.removeItem('cinemateca'+k));location.reload()}">Borrar todo</button>
       </div>
     </div>
     <div class="settings-box">
@@ -1062,6 +1125,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 28-12-2026</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
@@ -1089,7 +1153,7 @@ function importData(input){
     try{
       const d=JSON.parse(r.result);
       if(!d.collection||!Array.isArray(d.collection))throw new Error('formato');
-      S={...DEFAULTS,...d,settings:{...DEFAULTS.settings,...(d.settings||{})}};
+      S=withDefaults(d);
       save();toast('Datos importados');showTab('coleccion');
     }catch(e){alert('Archivo no válido.');}
   };
@@ -1142,7 +1206,8 @@ async function importTitleList(){
   const lines=parseTitleLines($('titles-input').value);
   if(!lines.length){toast('Pega antes la lista de títulos');return;}
   if(!S.settings.tmdbKey){toast('Configura antes tu clave de TMDB');return;}
-  await runTitleImport(lines,box);
+  syncHold++;
+  try{await runTitleImport(lines,box);}finally{syncHold--;scheduleSync();}
 }
 async function runTitleImport(lines,box){
   const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
@@ -1166,15 +1231,15 @@ async function runTitleImport(lines,box){
     }
     if(!base)throw new Error('notfound');
     const ed={format:item.format,type:c.type,price:null,store:'',barcode:'',discs:1,notes:c.notes};
-    let m=inCollection(base.id);
+    let m=inCollection(base.id,isTv);
     if(m)m.editions.push(ed);
     else{
       m={...base,watched:false,faRating:null,editions:[ed],dateAdded:Date.now()};
       S.collection.push(m);
-      S.wishlist=S.wishlist.filter(w=>w.id!==base.id);
+      S.wishlist=S.wishlist.filter(w=>!isItem(w,base.id,isTv));
     }
     if(isTv)tvAdded.push(base.title);
-    added.push(`«${item.title}» → <b>${esc(base.title)}</b>${base.year?' ('+base.year+')':''} · ${ed.format} ${ed.type!=='Estándar'?'· '+ed.type:''}`);
+    added.push(`«${esc(item.title)}» → <b>${esc(base.title)}</b>${base.year?' ('+base.year+')':''} · ${ed.format} ${ed.type!=='Estándar'?'· '+ed.type:''}`);
   },6,(d,t,f)=>{box.innerHTML=`<div class="note">⏳ Buscando en TMDB: <b>${d}/${t}</b>${f.length?' · sin coincidencia: '+f.length:''}</div>`;});
   save();
   box.innerHTML=`<div class="note">✅ <b>${added.length}/${lines.length}</b> añadidas a tu colección.
@@ -1225,10 +1290,13 @@ async function importTVTime(){
       for(const it of d)(it.seasons?series:movies).push(it);
     }catch(e){box.innerHTML='<div class="note">⚠️ No se pudo leer '+esc(f.name)+'.</div>';return;}
   }
-  await runTVTimeImport(movies,series,{
-    skipStopped:$('tvt-skip-stopped').checked,
-    skipEmpty:$('tvt-skip-empty').checked
-  },box);
+  syncHold++;
+  try{
+    await runTVTimeImport(movies,series,{
+      skipStopped:$('tvt-skip-stopped').checked,
+      skipEmpty:$('tvt-skip-empty').checked
+    },box);
+  }finally{syncHold--;scheduleSync();}
 }
 async function runTVTimeImport(movies,series,opts,box){
   const wEps=s=>(s.seasons||[]).reduce((n,se)=>n+(se.is_specials?0:(se.episodes||[]).filter(e=>e.is_watched).length),0);
@@ -1262,7 +1330,7 @@ async function runTVTimeImport(movies,series,opts,box){
       if(!mv)throw new Error('notfound');
       const base=movieBase(mv);
       const l=m.is_watched?listV:listP;
-      if(!l.movies.find(x=>x.id===base.id))l.movies.push({...base,dateAdded:Date.now()});
+      if(!l.movies.find(x=>isItem(x,base.id,false)))l.movies.push({...base,dateAdded:Date.now()});
       const c=inCollection(base.id);
       if(c&&m.is_watched)c.watched=true;
     },6,upd('Importando películas'));
@@ -1280,7 +1348,7 @@ async function runTVTimeImport(movies,series,opts,box){
 /* ============ SINCRONIZACIÓN (Supabase) ============ */
 let session=null;
 try{session=JSON.parse(localStorage.getItem('cinemateca_session')||'null');}catch(e){}
-let syncTimer=null,syncStatus='off';
+let syncTimer=null,syncStatus='off',syncError='',syncHold=0,syncing=false,syncAgain=false;
 function supaCfg(){
   let u=(S.settings.supaUrl||'').trim(),k=(S.settings.supaKey||'').trim();
   if(u){
@@ -1299,7 +1367,7 @@ function updateSyncUI(){
   const st=$('sync-status');
   if(st){
     const last=+localStorage.getItem('cinemateca_lastsync')||0;
-    st.textContent=({off:'Sin conexión configurada',sync:'Sincronizando…',ok:'✅ Sincronizado'+(last?' · '+new Date(last).toLocaleString():''),err:'⚠️ Error de sincronización (revisa URL/clave/conexión)'})[syncStatus];
+    st.textContent=({off:'Sin conexión configurada',sync:'Sincronizando…',ok:'✅ Sincronizado'+(last?' · '+new Date(last).toLocaleString():''),err:'⚠️ '+syncError+' Tus datos siguen guardados en este dispositivo.'})[syncStatus];
   }
 }
 async function supaAuth(path,body){
@@ -1307,7 +1375,7 @@ async function supaAuth(path,body){
   if(!c)throw new Error('Configura antes la URL y la clave de Supabase');
   const r=await fetch(c.u+'/auth/v1/'+path,{method:'POST',headers:{apikey:c.k,'Content-Type':'application/json'},body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.msg||d.error_description||d.message||('HTTP '+r.status));
+  if(!r.ok){const er=new Error(d.msg||d.error_description||d.message||('HTTP '+r.status));er.status=r.status;throw er;}
   return d;
 }
 function setSession(d){
@@ -1323,8 +1391,10 @@ async function ensureToken(){
     const d=await supaAuth('token?grant_type=refresh_token',{refresh_token:session.refresh_token});
     setSession(d);return session;
   }catch(e){
+    if(![400,401,403].includes(e.status))throw e; // sin red o servidor caído: conservar la sesión
     session=null;localStorage.removeItem('cinemateca_session');
-    syncStatus='off';updateSyncUI();return null;
+    toast('La sesión ha caducado: vuelve a iniciar sesión en Ajustes');
+    return null;
   }
 }
 async function supaRest(method,qs,body,prefer){
@@ -1333,44 +1403,122 @@ async function supaRest(method,qs,body,prefer){
   const r=await fetch(c.u+'/rest/v1/cinemateca'+qs,{method,
     headers:{apikey:c.k,Authorization:'Bearer '+s.access_token,'Content-Type':'application/json',...(prefer?{Prefer:prefer}:{})},
     body:body?JSON.stringify(body):undefined});
-  if(!r.ok)throw new Error('HTTP '+r.status);
-  return r.status===204?null:r.json();
+  if(!r.ok){const er=new Error('HTTP '+r.status);er.status=r.status;throw er;}
+  const t=await r.text(); // Supabase responde 201 sin cuerpo al insertar
+  return t?JSON.parse(t):null;
 }
 function scheduleSync(){
   if(!session||!supaCfg())return;
   clearTimeout(syncTimer);
-  syncTimer=setTimeout(pushSync,2500);
+  syncTimer=setTimeout(pullSync,2500);
 }
-async function pushSync(){
-  if(!session||!supaCfg())return;
-  syncStatus='sync';updateSyncUI();
-  try{
-    await supaRest('POST','',[{user_id:session.sub,data:S,updated_at:new Date().toISOString()}],'resolution=merge-duplicates');
-    localStorage.setItem('cinemateca_lastsync',Date.now());
-    syncStatus='ok';
-  }catch(e){syncStatus='err';}
-  updateSyncUI();
+/* Fusión a tres bandas: base (última versión común), local y nube.
+   Así dos dispositivos con cambios distintos no se pisan. */
+function canon(v){
+  if(Array.isArray(v))return '['+v.map(canon).join(',')+']';
+  if(v&&typeof v==='object')return '{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}';
+  return v===undefined?'null':JSON.stringify(v);
 }
-async function pullSync(force){
+const META=['fetchedAt','nextEp','lastEp','status','totalEps','seasonsMeta','tmdbRating','poster','genres','country','title','year'];
+const sinMeta=o=>{const c={...o};META.forEach(k=>delete c[k]);return canon(c);};
+const itemKey=o=>(o.tv?'t':'m')+o.id;
+function indexBy(arr,key){
+  const m=new Map(),n={};
+  (arr||[]).forEach(o=>{const k=key(o);n[k]=(n[k]||0)+1;m.set(k+'#'+n[k],o);});
+  return m;
+}
+function mergeArr(b,l,r,key,mergeItem){
+  const B=indexBy(b,key),L=indexBy(l,key),R=indexBy(r,key),out=[];
+  for(const k of new Set([...R.keys(),...L.keys()])){
+    const x=L.get(k),y=R.get(k),z=B.get(k);
+    if(x&&y)out.push(mergeItem(z,x,y));
+    else{const o=x||y;if(!z||sinMeta(o)!==sinMeta(z))out.push(o);} // si estaba en la base y no cambió, el otro lado la borró
+  }
+  return out;
+}
+function mergeObj(b,l,r,conflict){
+  b=b||{};l=l||{};r=r||{};const out={};
+  for(const k of new Set([...Object.keys(l),...Object.keys(r)])){
+    const cb=canon(b[k]),cl=canon(l[k]),cr=canon(r[k]);
+    let v;
+    if(cl===cr)v=l[k];else if(cl===cb)v=r[k];else if(cr===cb)v=l[k];else v=conflict(k,b[k],l[k],r[k]);
+    if(v!==undefined)out[k]=v;
+  }
+  return out;
+}
+function mergeState(b,l,r,preferLocal){
+  b=b||{};
+  const pick=(k,bv,lv,rv)=>{
+    if(lv===undefined||lv===''||lv===null)return rv;
+    if(rv===undefined||rv===''||rv===null)return lv;
+    return preferLocal?lv:rv;
+  };
+  const item=(bi,li,ri)=>mergeObj(bi,li,ri,(k,bv,lv,rv)=>{
+    if(k==='eps')return mergeObj(bv,lv,rv,(_,__,x,y)=>x||y);
+    if(k==='editions')return mergeArr(bv,lv,rv,canon,(_,x)=>x);
+    if(k==='movies')return mergeArr(bv,lv,rv,itemKey,item);
+    return pick(k,bv,lv,rv);
+  });
+  const out={...r,...l};
+  for(const k of ['collection','wishlist','series'])out[k]=mergeArr(b[k],l[k],r[k],itemKey,item);
+  out.lists=mergeArr(b.lists,l.lists,r.lists,o=>o.id,item);
+  out.settings=mergeObj(b.settings,l.settings,r.settings,pick);
+  return out;
+}
+function cloudCopy(s){const c=clone(s);delete c.settings.supaUrl;delete c.settings.supaKey;return c;}
+function readBase(){
+  try{const b=JSON.parse(localStorage.getItem('cinemateca_base'));return b&&b.sub===session.sub?b.data:null;}catch(e){return null;}
+}
+async function pullSync(){
   if(!session||!supaCfg())return;
-  syncStatus='sync';updateSyncUI();
+  if(syncHold){scheduleSync();return;}
+  if(syncing){syncAgain=true;return;}
+  syncing=true;syncStatus='sync';updateSyncUI();
   try{
-    const rows=await supaRest('GET','?select=data,updated_at');
-    const localT=+localStorage.getItem('cinemateca_updated')||0;
-    if(rows&&rows.length){
-      const remoteT=new Date(rows[0].updated_at).getTime();
-      if(force||remoteT>localT){
-        const keep={supaUrl:S.settings.supaUrl,supaKey:S.settings.supaKey};
-        S={...DEFAULTS,...rows[0].data,settings:{...DEFAULTS.settings,...(rows[0].data.settings||{}),...keep}};
-        save(true);
-        localStorage.setItem('cinemateca_updated',remoteT);
-        showTab(currentTab);
-      }else if(localT>remoteT){await pushSync();}
-      localStorage.setItem('cinemateca_lastsync',Date.now());
-      syncStatus='ok';
-    }else{await pushSync();return;}
-  }catch(e){syncStatus='err';}
-  updateSyncUI();
+    let done=false;
+    for(let i=0;i<4&&!done;i++){
+      const rows=await supaRest('GET','?select=data,updated_at');
+      if(syncHold)break;
+      const row=rows&&rows[0],sub=session.sub;
+      let sent=cloudCopy(S);
+      if(row){
+        const remote=cloudCopy(withDefaults(row.data));
+        const last=+localStorage.getItem('cinemateca_lastsync')||0,upd=+localStorage.getItem('cinemateca_updated')||0;
+        const merged=mergeState(readBase(),sent,remote,last>0&&upd>last);
+        if(canon(merged)!==canon(sent)){
+          const {supaUrl,supaKey}=S.settings;
+          S=withDefaults(clone(merged));Object.assign(S.settings,{supaUrl,supaKey});
+          save(true);
+          if(!$('modal-bg').classList.contains('open')&&!['ajustes','buscar'].includes(currentTab)&&document.activeElement.tagName!=='INPUT')showTab(currentTab);
+        }
+        sent=merged;
+        if(canon(merged)===canon(remote))done=true;
+        else{ // solo escribe si nadie ha subido otra versión entretanto
+          const res=await supaRest('PATCH','?user_id=eq.'+sub+'&updated_at=eq.'+encodeURIComponent(row.updated_at)+'&select=updated_at',{data:merged,updated_at:new Date().toISOString()},'return=representation');
+          done=!!(res&&res.length);
+        }
+      }else{
+        try{await supaRest('POST','',{user_id:sub,data:sent,updated_at:new Date().toISOString()});done=true;}
+        catch(e){if(e.status!==409)throw e;}
+      }
+      if(done){
+        localStorage.setItem('cinemateca_base',JSON.stringify({sub,data:sent}));
+        localStorage.setItem('cinemateca_lastsync',Date.now());
+      }
+    }
+    if(!done){syncAgain=true;}
+    syncStatus=done?'ok':'sync';
+  }catch(e){
+    if(!session)syncStatus='off';
+    else{
+      syncStatus='err';
+      syncError=e.status?'El servidor ha rechazado la sincronización ('+e.message+').'
+        :navigator.onLine===false?'Sin conexión a internet.'
+        :'No se puede contactar con Supabase: puede que el proyecto esté pausado (se reactiva en supabase.com).';
+    }
+  }
+  syncing=false;updateSyncUI();
+  if(syncAgain){syncAgain=false;scheduleSync();}
 }
 async function syncSignup(){
   const email=$('sync-email').value.trim(),pass=$('sync-pass').value;
@@ -1379,7 +1527,7 @@ async function syncSignup(){
     const d=await supaAuth('signup',{email,password:pass});
     if(d.access_token){setSession(d);toast('Cuenta creada y conectada ✅');await pullSync();}
     else toast('Cuenta creada. Confirma el email (o desactiva la confirmación en Supabase) y pulsa «Iniciar sesión».');
-  }catch(e){toast('Error: '+e.message);}
+  }catch(e){toast(e.status?'Error: '+e.message:'No se puede contactar con Supabase (¿proyecto pausado?)');}
   renderAjustes();updateSyncUI();
 }
 async function syncLogin(){
@@ -1389,7 +1537,7 @@ async function syncLogin(){
     const d=await supaAuth('token?grant_type=password',{email,password:pass});
     setSession(d);toast('Sesión iniciada ✅');
     await pullSync();
-  }catch(e){toast('Error: '+e.message);}
+  }catch(e){toast(e.status?'Error: '+e.message:'No se puede contactar con Supabase (¿proyecto pausado?)');}
   renderAjustes();updateSyncUI();
 }
 function syncLogout(){
@@ -1409,7 +1557,7 @@ if(!S.settings.tmdbKey){
   setTimeout(()=>toast('👋 Bienvenido: configura tu clave TMDB para empezar'),400);
 }
 if('serviceWorker' in navigator&&(location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname))){
-  navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{});
 }
 if(session&&supaCfg()){pullSync();}
 document.addEventListener('visibilitychange',()=>{
