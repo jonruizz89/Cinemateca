@@ -868,10 +868,6 @@ function stopScan(){
 }
 const _closeModal=closeModal;
 closeModal=function(){stopScan();_closeModal();};
-function searchFromScan(title){
-  title=(title||'').trim();if(!title)return;
-  closeModal();searchType='movie';lastSearch=title;showTab('buscar');
-}
 /* --- Identificar una edición por su código (Barcode Report) --- */
 function validEAN(c){
   if(![8,12,13].includes(c.length))return false;
@@ -880,7 +876,16 @@ function validEAN(c){
 }
 const RUIDO=/\b(?:4k|uhd|ultra\s*-?\s*hd|full hd|hd|3d|2d|blu\s*-?\s*rays?|bd|dvds?|vhs|steel\s*-?book|media\s*-?book|digi\s*-?book|digi\s*-?pac?k|slip\s*(?:cover|case)|o-?ring|keep\s*case|amaray|import(?:aci[oó]n)?|uk import|region\s*[abc0-9]|region free|\d+\s*-?\s*(?:disc|disco|disk)s?(?:\s+(?:set|edition))?|(?:limited|special|collector'?s?|anniversary|ultimate|deluxe|standard|limitierte?|sammler|extended|remastered)(?:\s+(?:collector'?s?|limited|special|anniversary))*\s*(?:edition|set|box|cut)?|(?:edici[oó]n|ed\.?)\s+(?:especial|limitada|coleccionistas?|met[aá]lica|aniversario|exclusiva|horizontal|\d+\s*aniversario)(?:\s+(?:met[aá]lica|limitada|coleccionistas?))*|\d+\s*(?:th|º|ª)?\s*(?:anniversary|aniversario|jubil[aä]ums?)(?:\s*edition)?|digital(?:\s+(?:copy|code|hd))?|v\.?o\.?s\.?e?\.?|(?:english|spanish|castellano) (?:audio|subtitles))\b/gi;
 const EDWORDS=/4k|uhd|blu|dvd|\bbd\b|vhs|disc|region|edici|\bed\b|edition|steel|book|digi|slip|funda|import|audio|subt|limit|collector|colecc|aniversari|annivers|pack|trilog|set\b|extras|remaster|castellano|spanish|english|german|deutsch|temporada|season|staffel|libreto|postales/i;
-function parseProduct(raw,media){
+const NORM=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+// Las tiendas anteponen (o añaden) el estudio al título: «Twentieth Century Fox Home Entertainment Los Goonies»
+const EST='(?:(?:20th|twentieth) century(?: fox| studios)?|fox|warner(?: bros?\\.?)?|sony(?: pictures)?|columbia(?: tristar)?|universal(?: pictures| studios)?|paramount(?: pictures)?|(?:walt )?disney|buena vista|metro[- ]goldwyn[- ]mayer|mgm|lionsgate|studio ?canal|(?:the )?criterion(?: collection)?|arrow(?: video| films)?|second sight|eureka|bfi|shout!? factory|scream factory|kino lorber|capelight|koch|leonine|constantin|concorde|divisa|a contracorriente(?: films)?|selecta visi[oó]n|cameo|avalon|karma films|vertice|v[eé]rtice(?: cine| 360)?|tripictures|aurum|filmax|savor|resen|arvi(?: licensing)?|feel films|llamentol|emon|entertainment one|eone|hbo|bbc|dreamworks|touchstone|miramax|new line)';
+const SUF='(?:[\\s,.]+(?:home|entertainment|video|films?|pictures|studios?|international|espa[nñ]a|spain|iberia|uk|germany|gmbh|ltd|inc|s\\.?[al]\\.?|dvd|media|group))*';
+const EST_INI=new RegExp('^'+EST+SUF+'[\\s:,\\-–|·]+(?=\\S)','i'),EST_FIN=new RegExp('[\\s:,\\-–|·(]+'+EST+SUF+'\\W*$','i');
+function sinEstudio(t,brand){
+  if(brand&&brand.length>2&&NORM(t)!==NORM(brand)&&t.toLowerCase().startsWith(brand.toLowerCase()+' '))t=t.slice(brand.length);
+  return t.trim().replace(EST_INI,'').replace(EST_FIN,'').trim()||t;
+}
+function parseProduct(raw,media,brand){
   media=media||{};
   const all=[raw,...(media.editions||[]),...(media.formats||[]),media.format||''].join(' ');
   const format=/4k|uhd|ultra\s*-?\s*hd/i.test(all)?'4K UHD':/blu\s*-?\s*ray|\bbd\b/i.test(all)?'Blu-ray':/dvd/i.test(all)?'DVD':/vhs/i.test(all)?'VHS':'';
@@ -893,30 +898,40 @@ function parseProduct(raw,media){
   const inside=[...raw.matchAll(/[\[(]([^\])]+)[\])]/g)].map(x=>x[1].trim()).filter(x=>/[a-zà-ÿ]{3}/i.test(x)&&!EDWORDS.test(x));
   const tidy=t=>t.replace(/[\[(][^\])]*[\])]?/g,' ').replace(RUIDO,' ')
     .replace(/\b(?:temporadas?|seasons?|staffeln?)\s*[\d\-–, y&]*|\b(?:the\s+)?(?:complete series|serie completa|komplette serie)\b/gi,' ')
-    .replace(/\s\+.*$/,' ').replace(/\s+/g,' ').replace(/^[\s\-–:,;|\/+·.]+|[\s\-–:,;|\/+·]+$/g,'').trim();
+    .replace(/\bedici[oó]n\s+[a-zà-ÿ]+/gi,' ').replace(/\s\+.*$/,' ').replace(/\s+/g,' ').replace(/^[\s\-–:,;|\/+·.]+|[\s\-–:,;|\/+·]+$/g,'').trim();
   const main=tidy(raw),qs=[];
   const add=q=>{q=(q||'').replace(/^[\s\-–:,]+|[\s\-–:,]+$/g,'').trim();if(q.length>1&&!qs.some(x=>x.toLowerCase()===q.toLowerCase()))qs.push(q);};
-  if(media.title)add(tidy(media.title));
+  for(const t of [media.title?tidy(media.title):'',main]){
+    if(!t)continue;
+    const c=sinEstudio(t,brand),quitadas=t.split(/\s+/).length-c.split(/\s+/).length;
+    // una sola palabra puede ser parte del título («Universal Soldier», «Mr. Fox»): primero el nombre completo
+    if(quitadas===1){add(t);add(c);}else add(c);
+  }
   add(main);
   main.split(/\s+[-–|·\/]\s+/).forEach((s,i,a)=>{if(a.length>1)add(s);});
   inside.forEach(add);
   add(main.replace(/\b(?:trilog(?:[ií]a|y|ie)|pack|collection|colecci[oó]n|box\s*set|saga|quadrilog(?:y|[ií]a))\b.*$/i,''));
   if(main.includes(':'))add(main.split(':')[0]);
-  return {format,type,year,tv,discs:media.discs||null,queries:qs.slice(0,6)};
+  return {format,type,year,tv,discs:media.discs||null,raw,queries:qs.slice(0,7)};
 }
 async function findByProduct(p){
-  const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
-  for(const kind of p.tv?['tv','movie']:['movie','tv']){
-    for(const q of p.queries){
-      const d=await tmdb('/search/'+kind,{query:q,include_adult:'false'});
-      if(!(d.results||[]).length)continue;
-      const score=r=>{
-        const y=+(r.release_date||r.first_air_date||'').slice(0,4);
-        return ([r.title,r.name,r.original_title,r.original_name].some(t=>t&&norm(t)===norm(q))?2:0)+(p.year&&y&&Math.abs(y-p.year)<=1?3:0);
-      };
-      return d.results.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>b.s-a.s||a.i-b.i).slice(0,6).map(x=>kind==='tv'?tvBase(x.r):movieBase(x.r));
-    }
-  }
+  const kinds=p.tv?['tv','movie']:['movie','tv'],raw=NORM(p.raw);
+  const names=r=>[r.title,r.name,r.original_title,r.original_name].filter(Boolean).map(NORM).filter(t=>t.length>1);
+  const run=async(kind,q,strict)=>{
+    const d=await tmdb('/search/'+kind,{query:q,include_adult:'false'});
+    const score=r=>{
+      const y=+(r.release_date||r.first_air_date||'').slice(0,4),n=names(r);
+      return (n.includes(NORM(q))?2:0)+(raw&&n.some(t=>t.length>2&&raw.includes(t))?1:0)+(p.year&&y&&Math.abs(y-p.year)<=1?3:0);
+    };
+    let rs=d.results||[];
+    if(strict)rs=rs.filter(r=>names(r).some(t=>t.length>3&&raw.includes(t))); // al recortar a ciegas, el título tiene que estar en el nombre
+    return rs.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>b.s-a.s||a.i-b.i).slice(0,6).map(x=>kind==='tv'?tvBase(x.r):movieBase(x.r));
+  };
+  for(const kind of kinds)for(const q of p.queries){const r=await run(kind,q);if(r.length)return r;}
+  // Último recurso: ir quitando palabras por delante y por detrás
+  const w=(p.queries[0]||'').split(/\s+/).slice(0,12),tries=[];
+  if(raw)for(let n=w.length-1;n>=1&&tries.length<24;n--)for(let k=w.length-n;k>=0;k--)tries.push(w.slice(k,k+n).join(' '));
+  for(const q of tries.slice(0,24)){if(q.length<4)continue;const r=await run(kinds[0],q,true);if(r.length)return r;}
   return [];
 }
 function eanCache(k,v){
@@ -930,7 +945,7 @@ async function fetchBarcode(ean){
   try{r=await fetch('https://barcodereport.com/api/v2/products/'+ean,{headers:{'X-API-Key':S.settings.bcKey}});}
   catch(e){throw new Error('No hay conexión con la base de datos de códigos.');}
   const d=await r.json().catch(()=>({}));
-  if(r.ok&&d.product&&d.product.title){const v={title:d.product.title,media:d.media||null};eanCache(ean,v);return v;}
+  if(r.ok&&d.product&&d.product.title){const v={title:d.product.title,media:d.media||null,brand:d.product.brand||''};eanCache(ean,v);return v;}
   if(r.status===404){
     const st=d.lookup&&d.lookup.status;
     throw new Error(st==='queued'||st==='looking'?'Este código aún no está en la base de datos, pero lo están buscando: prueba otra vez en unos minutos.':'Este código no está en la base de datos.');
@@ -940,11 +955,32 @@ async function fetchBarcode(ean){
   if(r.status===429)throw new Error('Demasiadas consultas seguidas: espera un minuto.');
   throw new Error('La base de datos de códigos ha fallado (error '+r.status+').');
 }
-function manualHTML(ean,msg){
+function manualHTML(ean,msg,guess){
   return `<div class="note">${msg}</div>
-    <div class="toolbar" style="margin-top:8px"><input type="text" id="ean-title" placeholder="Título de la película…" onkeydown="if(event.key==='Enter')searchFromScan(this.value)">
-    <button class="btn" onclick="searchFromScan($('ean-title').value)">Buscar título</button></div>
+    <div class="toolbar" style="margin-top:8px"><input type="text" id="ean-title" value="${esc(guess||'')}" placeholder="Título de la película…" onkeydown="if(event.key==='Enter')scanTitle()">
+    <button class="btn" onclick="scanTitle()">Buscar título</button></div>
+    <div id="title-hits"></div>
     <a target="_blank" rel="noopener" style="font-size:13px" href="https://www.google.com/search?q=${ean}">Buscar el código en Google ↗</a>`;
+}
+function hitsHTML(){
+  return scanHits.map((m,i)=>`<div class="next-row" onclick="pickScan(${i})">
+    ${m.poster?`<img src="${IMGP+m.poster}" alt="">`:'<div class="noposter" style="width:42px;height:63px;font-size:18px;border-radius:6px">🎬</div>'}
+    <div><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}${m.tv?' · Serie':''}${inCollection(m.id,m.tv)?' · ya tienes otra edición':''}</div></div>
+    <div class="when">＋ Añadir</div></div>`).join('');
+}
+async function scanTitle(){ // buscar a mano sin salir del escáner ni perder los datos de la edición
+  const q=$('ean-title').value.trim();if(!q)return;
+  const box=$('title-hits'),seq=++scanSeq;
+  const first=$('first-hits');if(first)first.remove(); // sus botones apuntan a la lista anterior
+  box.innerHTML='<div style="color:var(--txt2);padding:12px">Buscando…</div>';
+  let r=[],err='';
+  try{
+    const [a,b]=await Promise.all(['movie','tv'].map(k=>tmdb('/search/'+k,{query:q,include_adult:'false'})));
+    r=[...(a.results||[]).slice(0,8).map(movieBase),...(b.results||[]).slice(0,4).map(tvBase)];
+  }catch(e){err=e.message==='NOKEY'?'Falta la clave de TMDB en ⚙️ Ajustes.':'No se pudo consultar TMDB. Inténtalo otra vez.';}
+  if(seq!==scanSeq||!box.isConnected)return;
+  scanHits=r;
+  box.innerHTML=r.length?'<h3>¿Cuál es?</h3>'+hitsHTML():`<div class="note">${err||'Sin resultados. Prueba con el título original.'}</div>`;
 }
 let scanHits=[],scanSeq=0;
 async function lookupEAN(ean){
@@ -966,19 +1002,17 @@ async function lookupEAN(ean){
   let prod;
   try{prod=await fetchBarcode(ean);}
   catch(e){if(seq===scanSeq&&box.isConnected)box.innerHTML=manualHTML(ean,`<b>${ean}</b>: ${esc(e.message)} Escribe el título y el código se guardará en la edición.`);return;}
-  const p=parseProduct(prod.title,prod.media);
+  const p=parseProduct(prod.title,prod.media,prod.brand);
   let hits=[],err='';
   try{hits=await findByProduct(p);}catch(e){err=e.message==='NOKEY'?' Falta la clave de TMDB en ⚙️ Ajustes.':' No se pudo consultar TMDB.';}
   if(seq!==scanSeq||!box.isConnected)return;
   pendingEd={barcode:ean,type:p.type,notes:prod.title,...(p.format?{format:p.format}:{}),...(p.discs?{discs:p.discs}:{})};
   scanHits=hits;
   const head=`<div class="note">📀 <b>${esc(prod.title)}</b><br>${[p.format,p.type!=='Estándar'?p.type:''].filter(Boolean).map(esc).join(' · ')}</div>`;
-  box.innerHTML=head+(hits.length?`<h3>¿Cuál es?</h3>${hits.map((m,i)=>`<div class="next-row" onclick="pickScan(${i})">
-      ${m.poster?`<img src="${IMGP+m.poster}" alt="">`:'<div class="noposter" style="width:42px;height:63px;font-size:18px;border-radius:6px">🎬</div>'}
-      <div><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}${m.tv?' · Serie':''}${inCollection(m.id,m.tv)?' · ya tienes otra edición':''}</div></div>
-      <div class="when">＋ Añadir</div></div>`).join('')}
-    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">No es ninguna de estas</summary>${manualHTML(ean,'Escribe el título:')}</details>`
-    :manualHTML(ean,'No he encontrado la película a partir de ese nombre.'+err+' Escribe el título:'));
+  const guess=p.queries[0]||'';
+  box.innerHTML=head+(hits.length?`<div id="first-hits"><h3>¿Cuál es?</h3>${hitsHTML()}</div>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">No es ninguna de estas</summary>${manualHTML(ean,'Corrige el título y vuelve a buscar:',guess)}</details>`
+    :manualHTML(ean,'No he encontrado la película a partir de ese nombre.'+err+' Corrige el título y elige la película:',guess));
 }
 async function pickScan(i){
   const b=scanHits[i];if(!b)return;
@@ -1338,7 +1372,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (d)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (e)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
