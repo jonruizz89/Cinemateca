@@ -131,6 +131,27 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .placing .grid{padding-bottom:110px}
 .place-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--bg2);border-top:2px solid var(--green);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:14px}
 .place-bar .pt{flex:1 1 200px;max-width:560px;overflow-wrap:anywhere}
+.bar-row{display:grid;grid-template-columns:minmax(76px,130px) 1fr auto;gap:10px;align-items:center;width:100%;background:none;border:none;color:var(--txt);padding:5px 0;font-size:13.5px;text-align:left}
+.bar-row:hover{color:var(--acc)}
+.bar-row .tr,.pbar2{height:9px;background:var(--bg3);border-radius:5px;overflow:hidden}
+.bar-row .tr>i,.pbar2>i{display:block;height:100%;background:var(--acc);border-radius:5px}
+.pbar2>i.full{background:var(--green)}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-bottom:22px}
+.stat-box{background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;min-width:0}
+.stat-box h3{margin:0 0 8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--txt2)}
+.kpi b{display:block;font-size:20px;color:var(--txt)}
+.rank{display:flex;gap:12px;align-items:center;width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:9px 12px;margin-bottom:7px;color:var(--txt);text-align:left;font-size:14px}
+.rank:hover{border-color:var(--acc)}
+.rank .av{flex:none;width:42px;height:42px;border-radius:50%;object-fit:cover;background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:18px}
+.rank .mid{flex:1;min-width:0}
+.rank .cnt{flex:none;font-weight:800;color:var(--acc);text-align:right}
+.miss{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--border);padding:8px 0}
+.miss img,.miss .np{flex:none;width:40px;height:60px;object-fit:cover;border-radius:5px;background:var(--bg3);display:flex;align-items:center;justify-content:center}
+.miss .mt{flex:1;min-width:0;cursor:pointer}
+.miss .ma{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.plink{background:none;border:none;color:var(--blue);font-size:inherit;padding:0;text-align:inherit}
 .flags{display:flex;flex-direction:column;gap:4px;margin-top:auto;padding-top:6px}
 .flag{display:flex;align-items:center;gap:6px;width:100%;min-height:30px;text-align:left;background:var(--bg3);border:1px solid var(--border);color:var(--txt2);border-radius:7px;padding:4px 7px;font-size:12px;line-height:1.2;overflow-wrap:anywhere}
 .flag.on{border-color:var(--acc);color:var(--txt)}
@@ -161,6 +182,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
   <div id="tab-buscar" class="tab"></div>
   <div id="tab-cartelera" class="tab"></div>
   <div id="tab-fisico" class="tab"></div>
+  <div id="tab-stats" class="tab"></div>
   <div id="tab-ajustes" class="tab"></div>
 </main>
 <div class="modal-bg" id="modal-bg" onclick="if(event.target===this)closeModal()">
@@ -172,7 +194,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 <script>
 'use strict';
 /* ============ ESTADO ============ */
-const DEFAULTS = {collection:[],wishlist:[],lists:[],series:[],settings:{tmdbKey:'',omdbKey:'',bcKey:'',region:'ES'}};
+const DEFAULTS = {collection:[],wishlist:[],lists:[],series:[],marks:{},settings:{tmdbKey:'',omdbKey:'',bcKey:'',region:'ES'}};
 const clone=o=>JSON.parse(JSON.stringify(o));
 function withDefaults(d){const b=clone(DEFAULTS);return normEditions({...b,...d,settings:{...b.settings,...((d&&d.settings)||{})}});}
 /* Cada edición lleva su identificador, ubicación y (en series) temporada y marcas.
@@ -287,6 +309,7 @@ const TABS=[
   {id:'buscar',label:'🔍 Buscar'},
   {id:'cartelera',label:'Cartelera'},
   {id:'fisico',label:'Lanzamientos'},
+  {id:'stats',label:'📊 Estadísticas'},
   {id:'ajustes',label:'⚙️'}
 ];
 let currentTab='coleccion';
@@ -298,12 +321,12 @@ function showTab(id){
   currentTab=id;renderNav();
   document.querySelectorAll('.tab').forEach(el=>el.classList.remove('active'));
   $('tab-'+id).classList.add('active');
-  ({coleccion:renderColeccion,series:renderSeries,wishlist:renderWishlist,listas:renderListas,buscar:renderBuscar,cartelera:renderCartelera,fisico:renderFisico,ajustes:renderAjustes})[id]();
+  ({coleccion:renderColeccion,series:renderSeries,wishlist:renderWishlist,listas:renderListas,buscar:renderBuscar,cartelera:renderCartelera,fisico:renderFisico,stats:renderStats,ajustes:renderAjustes})[id]();
 }
 function closeModal(){
   const was=$('modal-bg').classList.contains('open');
   $('modal-bg').classList.remove('open');
-  if(was&&['coleccion','series','wishlist','listas'].includes(currentTab))showTab(currentTab);
+  if(was&&['coleccion','series','wishlist','listas','stats'].includes(currentTab))showTab(currentTab);
 }
 function openModal(html){$('modal-body').innerHTML=html;$('modal-bg').classList.add('open');$('modal-bg').scrollTop=0;}
 
@@ -407,7 +430,7 @@ function placeTap(el,id,tv,eid){
 }
 
 /* ============ COLECCIÓN ============ */
-let colFilters={text:'',genre:'',format:'',watched:'',loc:'',sort:'dateAdded',dir:-1};
+let colFilters={text:'',genre:'',format:'',watched:'',loc:'',extra:null,sort:'dateAdded',dir:-1};
 function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
   const M=x=>x.m||x,E=x=>x.m?x.e:null;
   const v=x=>{
@@ -417,6 +440,7 @@ function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
       case 'year':return +m.year||0;
       case 'rating':return m.tmdbRating||0;
       case 'country':return m.country||'';
+      case 'director':return ((credOf(m)||{}).d||[]).map(p=>p[1]).join(', ');
       case 'loc':return (e||m).loc||'';
       case 'price':return e&&+e.price||Infinity;
       case 'format':return e?e.format:'';
@@ -435,7 +459,7 @@ function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
 function filterControls(prefix,f,showFormat){
   const allGenres=[...new Set([...S.collection,...S.wishlist].flatMap(m=>m.genres||[]))].sort();
   return `<div class="toolbar">
-    <input type="text" id="${prefix}-text" placeholder="Filtrar por título…" value="${esc(f.text)}" oninput="${prefix}F('text',this.value)">
+    <input type="text" id="${prefix}-text" placeholder="${showFormat?'Título, director o actor…':'Filtrar por título…'}" value="${esc(f.text)}" oninput="${prefix}F('text',this.value)">
     <select onchange="${prefix}F('genre',this.value)">
       <option value="">Género: todos</option>
       ${allGenres.map(g=>`<option ${f.genre===g?'selected':''}>${esc(g)}</option>`).join('')}
@@ -461,6 +485,7 @@ function filterControls(prefix,f,showFormat){
       <option value="year" ${f.sort==='year'?'selected':''}>Año</option>
       <option value="rating" ${f.sort==='rating'?'selected':''}>Nota</option>
       <option value="country" ${f.sort==='country'?'selected':''}>País</option>
+      ${showFormat?`<option value="director" ${f.sort==='director'?'selected':''}>Director</option>`:''}
       ${showFormat?`<option value="price" ${f.sort==='price'?'selected':''}>Precio</option>
       <option value="format" ${f.sort==='format'?'selected':''}>Formato</option>
       <option value="loc" ${f.sort==='loc'?'selected':''}>Ubicación</option>`:''}
@@ -471,7 +496,8 @@ function filterControls(prefix,f,showFormat){
 function applyFilters(arr,f){
   return arr.filter(x=>{
     const m=x.m||x,e=x.m?x.e:null,loc=(e||m).loc,o=holder(m,e);
-    return (!f.text||edName(m,e).toLowerCase().includes(f.text.toLowerCase())) &&
+    return (!f.text||NORM2(edName(m,e)).includes(NORM2(f.text))||(!!x.m&&f.text.length>2&&peopleText(m).includes(NORM2(f.text)))) &&
+    (!f.extra||matchExtra(m,f.extra)) &&
     (!f.genre||(m.genres||[]).includes(f.genre)) &&
     (!f.format||(!!e&&e.format===f.format)) &&
     (!f.watched||(['0','1'].includes(f.watched)?isWatched(m,e)===(f.watched==='1'):!!o[f.watched])) &&
@@ -525,9 +551,10 @@ function renderColeccion(){
     </div>
     ${placing?placeBarHTML():''}
     ${filterControls('col',colFilters,true)}
+    ${colFilters.extra?`<div class="chips"><button class="chip on" onclick="colF('extra',null)">${esc(colFilters.extra.label)} · ${new Set(arr.map(x=>x.m)).size} ✕</button></div>`:''}
     ${arr.length?`<div class="grid">${arr.map(({m,e})=>cardHTML(m,{e,showWatched:true,flags:true})).join('')}</div>`
       :`<div class="empty"><div class="big">📀</div>${S.collection.length?'Ninguna película coincide con los filtros.':'Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.'}</div>`}`;
-  loadSeasonPosters();
+  loadSeasonPosters();loadCredits();
 }
 function toggleWatched(id,tv,eid){
   const m=inCollection(id,tv)||inWishlist(id,tv);if(!m)return;
@@ -734,7 +761,7 @@ async function openFicha(id){
       </div>
       <p style="font-size:14px;color:var(--txt2)">${esc(d.overview||'Sin sinopsis disponible.')}</p>
       <div style="margin-top:10px;font-size:13.5px">
-        ${director?`<div><b>Dirección:</b> ${esc(director)}</div>`:''}
+        ${director?`<div><b>Dirección:</b> ${(d.credits.crew||[]).filter(c=>c.job==='Director').map(c=>`<button class="plink" onclick="openPerson('d',${c.id})">${esc(c.name)}</button>`).join(', ')}</div>`:''}
         ${writers.length?`<div><b>Guion:</b> ${esc([...new Set(writers)].slice(0,3).join(', '))}</div>`:''}
         ${photo?`<div><b>Fotografía:</b> ${esc(photo.name)}</div>`:''}
         ${music?`<div><b>Música:</b> ${esc(music.name)}</div>`:''}
@@ -756,7 +783,7 @@ async function openFicha(id){
     ${prov.link?`<a href="${prov.link}" target="_blank" style="font-size:12.5px">Ver en JustWatch ↗</a>`:''}`
     :`<h3>Dónde verla</h3><p style="color:var(--txt2);font-size:13.5px">Sin plataformas registradas en ${S.settings.region}.</p>`}
   ${cast.length?`<h3>Reparto</h3>
-    <div class="cast-row">${cast.map(c=>`<div class="cast-card">
+    <div class="cast-row">${cast.map(c=>`<div class="cast-card" style="cursor:pointer" onclick="openPerson('a',${c.id})">
       ${c.profile_path?`<img src="${IMGP+c.profile_path}" alt="">`:`<div class="nopic">👤</div>`}
       <div class="nm">${esc(c.name)}</div><div class="ch">${esc(c.character||'')}</div></div>`).join('')}</div>`:''}
   <h3>Comprar en físico</h3>
@@ -1330,7 +1357,7 @@ async function openFichaTV(id){
       <div class="providers">${prov[k].map(p=>`<img src="${IMGP+p.logo_path}" title="${esc(p.provider_name)}" alt="${esc(p.provider_name)}">`).join('')}</div></div>`).join('')}
     ${prov.link?`<a href="${prov.link}" target="_blank" style="font-size:12.5px">Ver en JustWatch ↗</a>`:''}`:''}
   ${cast.length?`<h3>Reparto</h3>
-    <div class="cast-row">${cast.map(c=>`<div class="cast-card">
+    <div class="cast-row">${cast.map(c=>`<div class="cast-card" style="cursor:pointer" onclick="openPerson('a',${c.id})">
       ${c.profile_path?`<img src="${IMGP+c.profile_path}" alt="">`:`<div class="nopic">👤</div>`}
       <div class="nm">${esc(c.name)}</div><div class="ch">${esc(c.character||'')}</div></div>`).join('')}</div>`:''}
   <div style="margin-top:14px;font-size:13px">
@@ -1413,6 +1440,226 @@ function markUpTo(id,s,e){
   toast('Marcados vistos hasta '+s+'x'+String(e).padStart(2,'0'));
 }
 
+/* ============ ESTADÍSTICAS ============ */
+const NORM2=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem('cinemateca_'+k))||{};localStorage.setItem('cinemateca_'+k,JSON.stringify(v));}catch(e){return {};}};
+/* Reparto, dirección, saga y duración de cada título. Se guarda en cada dispositivo (no se sincroniza: se puede volver a pedir) */
+let creds=store('cred'),credRun=null,credFail=new Set();
+const credOf=m=>creds[itemKey(m)];
+function peopleText(m){const c=credOf(m);return c?NORM2([...c.d,...c.a].map(p=>p[1]).join('|')):'';}
+const credMissing=()=>S.collection.filter(m=>!credOf(m)&&!credFail.has(itemKey(m)));
+function loadCredits(){
+  if(credRun||!S.settings.tmdbKey)return credRun;
+  const todo=credMissing();if(!todo.length)return null;
+  const P=x=>[x.id,x.name,x.profile_path||''];
+  const uniq=l=>[...new Map(l.map(x=>[x[0],x])).values()];
+  credRun=pool(todo.map(m=>({id:m.id,tv:!!m.tv,k:itemKey(m)})),async t=>{
+    try{
+      const d=await tmdb((t.tv?'/tv/':'/movie/')+t.id,{append_to_response:'credits'}),c=d.credits||{};
+      creds[t.k]={d:uniq((t.tv?d.created_by||[]:(c.crew||[]).filter(x=>x.job==='Director')).map(P)),a:uniq((c.cast||[]).slice(0,15).map(P)),
+        s:d.belongs_to_collection?[d.belongs_to_collection.id,d.belongs_to_collection.name,d.belongs_to_collection.poster_path||'']:null,
+        r:d.runtime||0,c:(d.production_countries||[]).map(x=>x.iso_3166_1).slice(0,4)};
+    }catch(e){credFail.add(t.k);throw e;}
+  },6,(done,total)=>{
+    const el=$('cred-prog');if(el)el.textContent=`Analizando tu colección: ${done} de ${total}…`;
+    if(done%25===0)store('cred',creds);
+  }).then(()=>{
+    store('cred',creds);credRun=null;
+    if($('modal-bg').classList.contains('open'))return;
+    if(currentTab==='stats')renderStats();
+    else if(currentTab==='coleccion'&&!placing&&(colFilters.sort==='director'||colFilters.extra||colFilters.text.length>2))keepFocusIf('col-text',renderColeccion);
+  });
+  return credRun;
+}
+function keepFocusIf(id,fn){if(document.activeElement===$(id))keepFocus(id,fn);else fn();}
+const DEC=m=>m.year?Math.floor(+m.year/10)*10:0;
+function matchExtra(m,x){
+  const c=credOf(m);
+  if(x.t==='dec')return DEC(m)===x.v;
+  if(x.t==='country')return (m.country||'')===x.v;
+  if(!c||m.tv&&x.t!=='a')return false;
+  return x.t==='s'?!!c.s&&c.s[0]===x.v:(c[x.t]||[]).some(p=>p[0]===x.v);
+}
+function showMine(t,v,label){
+  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',extra:{t,v,label}};
+  currentTab='coleccion';closeModal();showTab('coleccion');window.scrollTo(0,0);
+}
+function showBy(k,v){
+  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',extra:null,[k]:v};
+  showTab('coleccion');window.scrollTo(0,0);
+}
+/* Películas que tienes: en la colección o marcadas a mano (p. ej. dentro de un pack) */
+const marks=()=>S.marks||(S.marks={});
+const inPack=id=>!!marks()['o'+id];
+const owned=id=>!!inCollection(id,false)||inPack(id);
+function ranking(t){
+  const map=new Map();
+  S.collection.forEach(m=>{
+    const c=credOf(m);if(!c||m.tv)return;
+    (t==='s'?(c.s?[c.s]:[]):c[t]).forEach(p=>{
+      const x=map.get(p[0])||{id:p[0],name:p[1],pic:p[2],n:0};x.n++;map.set(p[0],x);
+    });
+  });
+  return [...map.values()];
+}
+/* Filmografías y sagas (se renuevan cada semana) */
+let ppl=store('ppl');const pplRun={};
+async function filmography(t,id){
+  const k=t+id,c=ppl[k];
+  if(c&&Date.now()-c.t<7*864e5)return c;
+  if(pplRun[k])return pplRun[k];
+  return pplRun[k]=(async()=>{
+    try{
+      let name,pic,list;
+      const F=(r,minor)=>[r.id,r.title,(r.release_date||''),r.vote_count||0,r.poster_path||'',minor?1:0];
+      if(t==='s'){
+        const d=await tmdb('/collection/'+id);name=d.name;pic=d.poster_path||'';list=(d.parts||[]).filter(r=>!r.media_type||r.media_type==='movie').map(r=>F(r));
+      }else{
+        const d=await tmdb('/person/'+id,{append_to_response:'movie_credits'}),mc=d.movie_credits||{};name=d.name;pic=d.profile_path||'';
+        const src=t==='d'?(mc.crew||[]).filter(r=>r.job==='Director'):(mc.cast||[]).filter(r=>!/\b(self|himself|herself|uncredited|archive footage)\b/i.test(r.character||''));
+        list=[...new Map(src.map(r=>[r.id,F(r,r.video||(r.genre_ids||[]).some(g=>g===99||g===10770))])).values()];
+        if(t==='a')list=list.sort((a,b)=>b[3]-a[3]).slice(0,120);
+      }
+      ppl[k]={t:Date.now(),name,pic,list};
+      const ks=Object.keys(ppl);if(ks.length>90)ks.sort((a,b)=>ppl[a].t-ppl[b].t).slice(0,ks.length-90).forEach(x=>delete ppl[x]);
+      store('ppl',ppl);
+      return ppl[k];
+    }finally{delete pplRun[k];}
+  })();
+}
+/* Reparte la filmografía: lo que cuenta, lo secundario (cortos, TV, documentales, casi desconocidas) y lo que está por estrenar */
+function progress(t,id,f){
+  const hoy=todayISO(),M=marks(),max=Math.max(0,...f.list.map(x=>x[3])),min=t==='s'?0:Math.min(max,Math.max(10,max*.01));
+  const main=[],minor=[],next=[];
+  f.list.forEach(x=>{
+    const k=t+id+'-'+x[0];
+    if(owned(x[0])||M['c'+k])main.push(x);
+    else if(!x[2]||x[2]>hoy){if(!M['x'+k])next.push(x);}
+    else if(M['x'+k]||x[5]||x[3]<min)minor.push(x);
+    else main.push(x);
+  });
+  const by=(a,b)=>(a[2]||'9')<(b[2]||'9')?-1:1;
+  main.sort(by);minor.sort(by);next.sort(by);
+  return {main,minor,next,have:main.filter(x=>owned(x[0])).length};
+}
+const NOMBRE={d:'Director',a:'Actor/actriz',s:'Saga'};
+let rk={t:'d',sort:'n',text:'',all:false};
+function rkSet(k,v){rk[k]=v;if(k==='t'){rk.all=false;rk.text='';if(v==='a')rk.sort='n';}if(k==='text'){keepFocus('rk-text',renderRank);}else renderRank();}
+function renderStats(){
+  const el=$('tab-stats');
+  if(!S.collection.length){el.innerHTML='<h2>Estadísticas</h2><div class="empty"><div class="big">📊</div>Añade películas a tu colección para ver aquí tus estadísticas.</div>';return;}
+  const all=entries(),tit=S.collection,pel=tit.filter(m=>!m.tv),mins=pel.reduce((s,m)=>s+((credOf(m)||{}).r||0),0);
+  const seen=pel.filter(m=>isWatched(m,null)).length,valor=all.reduce((s,{e})=>s+(e&&+e.price||0),0);
+  const notas=pel.filter(m=>m.tmdbRating);
+  const cuenta=(l,f)=>{const c={};l.forEach(x=>[].concat(f(x)).filter(Boolean).forEach(k=>c[k]=(c[k]||0)+1));return Object.entries(c).sort((a,b)=>b[1]-a[1]);};
+  const bars=(rows,fn,lab=x=>x)=>{const mx=Math.max(1,...rows.map(r=>r[1]));return rows.map(([k,n])=>`<button class="bar-row" onclick="${fn(k)}"><span>${esc(lab(k))}</span><span class="tr"><i style="width:${n/mx*100}%"></i></span><b>${n}</b></button>`).join('')||'<p style="color:var(--txt2);font-size:13px">Sin datos todavía.</p>';};
+  const js=v=>esc(JSON.stringify(v));
+  let pais=c=>c;try{const dn=new Intl.DisplayNames(['es'],{type:'region'});pais=c=>{try{return dn.of(c)||c;}catch(e){return c;}};}catch(e){}
+  const pend=credMissing().length;
+  el.innerHTML=`<h2>Estadísticas</h2>
+    ${credRun||pend?`<div class="note" id="cred-prog">Analizando tu colección…</div>`:''}
+    ${!S.settings.tmdbKey?'<div class="note">⚠️ Configura tu clave de TMDB en <b>⚙️ Ajustes</b> para ver directores, actores y sagas.</div>':''}
+    ${credFail.size?`<div class="note">No se pudieron analizar ${credFail.size} títulos. <button class="btn2 btn-sm" onclick="credFail.clear();loadCredits();renderStats()">Reintentar</button></div>`:''}
+    <div class="kpis">
+      <div class="kpi"><b>${tit.length}</b>títulos</div><div class="kpi"><b>${all.length}</b>ediciones</div>
+      <div class="kpi"><b>${pel.length?Math.round(seen/pel.length*100):0}%</b>películas vistas</div>
+      ${mins?`<div class="kpi"><b>${Math.round(mins/60)} h</b>de cine</div>`:''}
+      ${notas.length?`<div class="kpi"><b>${(notas.reduce((s,m)=>s+m.tmdbRating,0)/notas.length).toFixed(1)}</b>nota media</div>`:''}
+      ${valor?`<div class="kpi"><b>${valor.toFixed(0)} €</b>gastados</div>`:''}
+    </div>
+    <div id="casi"></div>
+    <div id="rank"></div>
+    <div class="stat-grid" style="margin-top:22px">
+      <div class="stat-box"><h3>Por década</h3>${bars(cuenta(tit,DEC).sort((a,b)=>a[0]-b[0]),k=>`showMine('dec',${+k},'Años ${+k}')`,k=>'Años '+k)}</div>
+      <div class="stat-box"><h3>Por género</h3>${bars(cuenta(tit,m=>[...new Set(m.genres||[])]).slice(0,10),k=>`showBy('genre',${js(k)})`)}</div>
+      <div class="stat-box"><h3>Por formato</h3>${bars(cuenta(all.filter(x=>x.e),x=>x.e.format),k=>`showBy('format',${js(k)})`)}</div>
+      <div class="stat-box"><h3>Por país</h3>${bars(cuenta(tit,m=>m.country).slice(0,10),k=>`showMine('country',${js(k)},${js('País: '+pais(k))})`,pais)}</div>
+    </div>`;
+  renderRank();loadCredits();
+}
+const pct=(a,b)=>b?Math.round(a/b*100):0;
+function progHTML(p){return `<span class="pbar2" style="display:block;margin-top:5px"><i class="${p.have===p.main.length?'full':''}" style="width:${pct(p.have,p.main.length)}%"></i></span>`;}
+const cached=(t,id)=>{const f=ppl[t+id];return f?progress(t,id,f):null;};
+let rankRun=0;
+function rankRows(){
+  let rows=ranking(rk.t).map(x=>({...x,p:cached(rk.t,x.id)}));
+  if(rk.text)rows=rows.filter(x=>NORM2(x.name).includes(NORM2(rk.text)));
+  const n=(a,b)=>b.n-a.n||a.name.localeCompare(b.name,'es');
+  return rows.sort(rk.sort==='name'?(a,b)=>a.name.localeCompare(b.name,'es'):rk.sort==='pct'?(a,b)=>{
+    const v=x=>x.p&&x.n>1?x.p.have/x.p.main.length:-1;return v(b)-v(a)||n(a,b);}:n);
+}
+function renderRank(){
+  const el=$('rank');if(!el)return;
+  const rows=rankRows(),lim=rk.all||rk.text?300:12;
+  el.innerHTML=`<div class="chips">${[['d','🎬 Directores'],['a','🎭 Actores'],['s','🗂️ Sagas']].map(([t,l])=>`<button class="chip ${rk.t===t?'on':''}" onclick="rkSet('t','${t}')">${l}</button>`).join('')}</div>
+    <div class="toolbar"><input type="text" id="rk-text" placeholder="Buscar ${rk.t==='s'?'saga':'nombre'}…" value="${esc(rk.text)}" oninput="rkSet('text',this.value)">
+      <select onchange="rkSet('sort',this.value)"><option value="n" ${rk.sort==='n'?'selected':''}>Más películas</option>${rk.t==='a'?'':`<option value="pct" ${rk.sort==='pct'?'selected':''}>Más completos</option>`}<option value="name" ${rk.sort==='name'?'selected':''}>Nombre</option></select></div>
+    ${rows.slice(0,lim).map(x=>`<button class="rank" onclick="openPerson('${rk.t}',${x.id})">
+      ${x.pic?`<img class="av" loading="lazy" src="${IMGP+x.pic}" alt="">`:`<span class="av">${rk.t==='s'?'🗂️':'👤'}</span>`}
+      <span class="mid"><b>${esc(x.name)}</b>${x.p&&rk.t!=='a'?progHTML(x.p):''}</span>
+      <span class="cnt">${x.p&&rk.t!=='a'?`${x.p.have}/${x.p.main.length}`:x.n}</span></button>`).join('')||`<p style="color:var(--txt2);font-size:13.5px">${rk.text?'Nadie con ese nombre en tu colección.':credRun?'':'Sin datos todavía.'}</p>`}
+    ${rows.length>lim?`<button class="btn2" onclick="rkSet('all',true)">Ver los ${rows.length}</button>`:''}`;
+  renderCasi();fillRank();
+}
+/* Pide las filmografías que hacen falta para enseñar «6/9» sin abrir cada ficha */
+async function fillRank(){
+  if(!S.settings.tmdbKey||credRun)return;
+  const run=++rankRun,need=[];
+  const add=(t,l)=>l.forEach(x=>{const f=ppl[t+x.id];if((!f||Date.now()-f.t>7*864e5)&&!fillFail.has(t+x.id))need.push({t,id:x.id});});
+  const top=t=>ranking(t).filter(x=>x.n>1||t==='s').sort((a,b)=>b.n-a.n);
+  add('d',top('d').slice(0,30));add('s',top('s').slice(0,40));
+  if(rk.t!=='a')add(rk.t,rankRows().slice(0,rk.all||rk.text?40:12));
+  const uniq=[...new Map(need.map(x=>[x.t+x.id,x])).values()];
+  if(!uniq.length)return;
+  await pool(uniq,async x=>{try{await filmography(x.t,x.id);}catch(e){fillFail.add(x.t+x.id);}},5);
+  if(run===rankRun&&currentTab==='stats'&&!$('modal-bg').classList.contains('open'))keepFocusIf('rk-text',renderRank);
+}
+const fillFail=new Set();
+function renderCasi(){
+  const el=$('casi');if(!el)return;
+  const l=['s','d'].flatMap(t=>ranking(t).map(x=>({...x,t,p:cached(t,x.id)}))).filter(x=>x.p&&x.p.have>=2&&x.p.main.length>x.p.have&&(x.p.main.length-x.p.have<=2||x.p.have/x.p.main.length>=.7))
+    .sort((a,b)=>(a.p.main.length-a.p.have)-(b.p.main.length-b.p.have)||b.p.have-a.p.have).slice(0,6);
+  el.innerHTML=l.length?`<h3>🎯 Te falta poco</h3>${l.map(x=>{const f=x.p.main.filter(y=>!owned(y[0]));return `<button class="rank" onclick="openPerson('${x.t}',${x.id})"><span class="mid"><b>${esc(x.name)}</b><br><span style="font-size:12.5px;color:var(--txt2)">Te falta${f.length>1?'n':''}: ${esc(f.slice(0,3).map(y=>y[1]).join(', '))}${f.length>3?'…':''}</span></span><span class="cnt">${x.p.have}/${x.p.main.length}</span></button>`;}).join('')}<div style="height:12px"></div>`:'';
+}
+/* --- Ficha de director, actor o saga --- */
+let person=null;
+async function openPerson(t,id){
+  openModal('<div style="text-align:center;padding:40px;color:var(--txt2)">Cargando filmografía…</div>');
+  const mark=person={t,id};
+  try{const f=await filmography(t,id);if(person!==mark||!$('modal-bg').classList.contains('open'))return;person.f=f;renderPerson();}
+  catch(e){if(person===mark)openModal(`<div class="empty">No se pudo cargar.${e.message==='NOKEY'?' Configura tu clave de TMDB en ⚙️ Ajustes.':' Inténtalo otra vez.'}</div>`);}
+}
+function renderPerson(keep){
+  const {t,id,f}=person,p=progress(t,id,f),falta=p.main.filter(x=>!owned(x[0])),tengo=p.main.filter(x=>owned(x[0]));
+  const y=x=>(x[2]||'').slice(0,4),mine=S.collection.filter(m=>!m.tv&&tengo.some(x=>x[0]===m.id)).length;
+  const row=(x,btns)=>`<div class="miss">${x[4]?`<img loading="lazy" src="${IMGP+x[4]}" alt="">`:'<span class="np">🎬</span>'}
+    <div class="mt" onclick="openFicha(${x[0]})"><b>${esc(x[1])}</b><div style="font-size:12.5px;color:var(--txt2)">${x[2]>todayISO()?fmtDate(x[2]):y(x)||'Sin fecha'}</div></div><div class="ma">${btns}</div></div>`;
+  const B=(l,c,ttl)=>`<button class="btn2 btn-sm" title="${ttl||''}" onclick="${c}">${l}</button>`;
+  const wish=x=>inWishlist(x[0],false)?'<span class="tag" style="margin:0">❤️ En deseos</span>':B('❤️ Deseos',`wishMissing(${x[0]})`);
+  const pack=t==='s'&&falta.length&&S.collection.find(m=>!m.tv&&tengo.some(x=>x[0]===m.id)&&m.editions.some(e=>e.type==='Pack/Box Set'));
+  const top=$('modal-bg').scrollTop,open=keep&&$('p-minor')&&$('p-minor').open;
+  openModal(`<div style="display:flex;gap:14px;align-items:center;margin-right:36px">
+      ${f.pic?`<img src="${IMGP+f.pic}" alt="" style="width:64px;height:${t==='s'?96:64}px;object-fit:cover;border-radius:${t==='s'?'8px':'50%'}">`:''}
+      <div><h2 style="margin:0">${esc(f.name)}</h2><div class="sub" style="margin:0">${NOMBRE[t]}</div></div></div>
+    <div style="margin:16px 0 4px;font-size:15px">Tienes <b style="color:var(--acc);font-size:20px">${p.have}/${p.main.length}</b> · ${pct(p.have,p.main.length)}%</div>${progHTML(p)}
+    <div class="actions">${mine?`<button class="btn" onclick="showMine('${t}',${id},person.f.name)">Ver las mías en la colección</button>`:''}</div>
+    ${pack?`<div class="note">📦 Tienes «${esc(pack.title)}» en un pack. ¿Incluye toda la saga? ${B('Sí, las tengo todas','packAll()')}</div>`:''}
+    ${falta.length?`<h3>Te faltan ${falta.length}</h3>${falta.map(x=>row(x,wish(x)+B('📦 La tengo',`mark('o${x[0]}')`,'La tienes dentro de un pack')+(t==='s'&&f.list.length<3?'':B('✕',`mark('x${t}${id}-${x[0]}')`,'No contar esta película')))).join('')}`:p.main.length?'<div class="note" style="margin-top:14px">🏆 ¡La tienes completa!</div>':''}
+    ${tengo.length?`<h3>Tienes ${tengo.length}</h3>${tengo.map(x=>row(x,inCollection(x[0],false)?'<span style="color:var(--green)">✓</span>':B('En un pack ✕',`unmark('o${x[0]}')`,'Quitar la marca'))).join('')}`:''}
+    ${p.next.length?`<h3>Próximamente</h3>${p.next.slice(0,8).map(x=>row(x,wish(x))).join('')}`:''}
+    ${p.minor.length?`<details id="p-minor" style="margin-top:16px" ${open?'open':''}><summary style="cursor:pointer;font-size:13.5px;color:var(--txt2)">No cuentan: cortos, TV, documentales, poco conocidas y descartadas (${p.minor.length})</summary>${p.minor.map(x=>row(x,B('Contar',`countIt(${x[0]})`))).join('')}</details>`:''}`);
+  if(keep)$('modal-bg').scrollTop=top;
+}
+function mark(k){if(k[0]==='x')delete marks()['c'+k.slice(1)];marks()[k]=1;save();renderPerson(true);}
+function unmark(k){delete marks()[k];save();renderPerson(true);}
+function countIt(mid){const k=person.t+person.id+'-'+mid;delete marks()['x'+k];marks()['c'+k]=1;save();renderPerson(true);}
+function packAll(){progress(person.t,person.id,person.f).main.forEach(x=>{if(!owned(x[0]))marks()['o'+x[0]]=1;});save();renderPerson(true);}
+async function wishMissing(mid){
+  const x=person.f.list.find(y=>y[0]===mid),me=person;let b={id:mid,title:x[1],year:x[2].slice(0,4),poster:x[4]||null,tmdbRating:null,genres:[],country:''};
+  try{const d=await tmdb('/movie/'+mid);b={...movieBase(d),genres:(d.genres||[]).map(g=>g.name)};}catch(e){}
+  addToWishlist(b);if(person===me&&$('modal-bg').classList.contains('open'))renderPerson(true);
+}
+
 /* ============ AJUSTES ============ */
 function renderAjustes(){
   $('tab-ajustes').innerHTML=`
@@ -1471,7 +1718,7 @@ create policy "cada usuario solo su fila"
         <button class="btn2" onclick="exportData()">⬇️ Exportar JSON</button>
         <button class="btn2" onclick="$('import-file').click()">⬆️ Importar JSON</button>
         <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(this)">
-        <button class="btn-danger" onclick="if(confirm('¿Borrar los datos de ESTE dispositivo y cerrar sesión? La copia de la nube no se toca.')){['','_base','_session','_updated','_lastsync','_ean'].forEach(k=>localStorage.removeItem('cinemateca'+k));location.reload()}">Borrar todo</button>
+        <button class="btn-danger" onclick="if(confirm('¿Borrar los datos de ESTE dispositivo y cerrar sesión? La copia de la nube no se toca.')){['','_base','_session','_updated','_lastsync','_ean','_cred','_ppl'].forEach(k=>localStorage.removeItem('cinemateca'+k));location.reload()}">Borrar todo</button>
       </div>
     </div>
     <div class="settings-box">
@@ -1493,7 +1740,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (g)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (h)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
@@ -1832,6 +2079,7 @@ function mergeState(b,l,r,preferLocal){
   const out={...r,...l};
   for(const k of ['collection','wishlist','series'])out[k]=mergeArr(b[k],l[k],r[k],itemKey,item);
   out.lists=mergeArr(b.lists,l.lists,r.lists,o=>o.id,item);
+  out.marks=mergeObj(b.marks,l.marks,r.marks,(_,__,x,y)=>x||y);
   out.settings=mergeObj(b.settings,l.settings,r.settings,pick);
   return out;
 }
