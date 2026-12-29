@@ -1399,7 +1399,7 @@ async function doSearch(q){
       box.innerHTML=(scanHits.length?hitsHTML():'<div class="empty">No hay ninguna saga con ese nombre.</div>')+`<button class="btn2" style="margin-top:10px" onclick="openPack(null,{name:lastSearch})">📦 Crear un pack a mano y elegir las películas</button>`;
       return;
     }
-    const d=await tmdb(searchType==='tv'?'/search/tv':'/search/movie',{query:q,include_adult:'false'});
+    const d=searchType==='tv'?await tmdb('/search/tv',{query:q,include_adult:'false'}):{results:await searchFilms(q)};
     if(!d.results.length){box.innerHTML='<div class="empty">Sin resultados para «'+esc(q)+'».</div>';return;}
     box.innerHTML=`<div class="grid">${d.results.map(m=>cardHTML(searchType==='tv'?tvBase(m):movieBase(m))).join('')}</div>`;
   }catch(e){
@@ -1584,18 +1584,25 @@ function parseProduct(raw,media,brand){
   if(main.includes(':'))add(main.split(':')[0]);
   return {format,type,year,tv,discs:media.discs||null,season:tv?seasonOf(raw,media):'',raw,queries:qs.slice(0,7)};
 }
+/* «Salvaje 1953»: separa el año para buscar también con él */
+function splitYear(q){const r=(q||'').match(/^(.*\S)[\s(]+((?:19|20)\d{2})\)?$/);return r&&+r[2]>=1900&&+r[2]<=new Date().getFullYear()+1?{q:r[1].replace(/[\s\-–,(]+$/,''),y:r[2]}:null;}
+async function searchFilms(q,y){
+  const s=y?{q,y}:splitYear(q),find=x=>tmdb('/search/movie',{include_adult:'false',...x}).then(d=>d.results||[]);
+  const [con,sin]=await Promise.all([s?find({query:s.q,year:s.y}).catch(()=>[]):[],find({query:q})]);
+  return [...new Map([...con,...sin].map(r=>[r.id,r])).values()];
+}
 async function findByProduct(p){
   const kinds=p.tv?['tv','movie']:['movie','tv'],raw=NORM(p.raw);
   const names=r=>[r.title,r.name,r.original_title,r.original_name].filter(Boolean).map(NORM).filter(t=>t.length>1);
   const run=async(kind,q,strict)=>{
-    const d=await tmdb('/search/'+kind,{query:q,include_adult:'false'});
+    const d=kind==='movie'&&p.year?{results:await searchFilms(q,p.year)}:await tmdb('/search/'+kind,{query:q,include_adult:'false'});
     const score=r=>{
       const y=+(r.release_date||r.first_air_date||'').slice(0,4),n=names(r);
       return (n.includes(NORM(q))?2:0)+(raw&&n.some(t=>t.length>2&&raw.includes(t))?1:0)+(p.year&&y&&Math.abs(y-p.year)<=1?3:0);
     };
     let rs=d.results||[];
     if(strict)rs=rs.filter(r=>names(r).some(t=>t.length>3&&raw.includes(t))); // al recortar a ciegas, el título tiene que estar en el nombre
-    return rs.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>b.s-a.s||a.i-b.i).slice(0,6).map(x=>kind==='tv'?tvBase(x.r):movieBase(x.r));
+    return rs.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>b.s-a.s||a.i-b.i).slice(0,12).map(x=>kind==='tv'?tvBase(x.r):movieBase(x.r));
   };
   for(const kind of kinds)for(const q of p.queries){const r=await run(kind,q);if(r.length)return r;}
   // Último recurso: ir quitando palabras por delante y por detrás
@@ -1610,7 +1617,12 @@ function eanCache(k,v){
   c[k]=v;try{localStorage.setItem('cinemateca_ean',JSON.stringify(c));}catch(e){}
 }
 /* Códigos comprobados a mano que no están en Barcode Report */
-const EXTRA={'8717418506902':'Pack Piratas del Caribe: 1-4 [Blu-ray]'};
+const EXTRA={
+  '8717418506902':'Pack Piratas del Caribe: 1-4 [Blu-ray]',
+  '8414533000734':'Salvaje (1953) [DVD]',
+  '5051889605737':'22.11.63 (Miniserie) [Blu-ray]',
+  '5051889605720':'22.11.63 (Miniserie) [DVD]'
+};
 async function fetchBarcode(ean){
   if(EXTRA[ean])return {title:EXTRA[ean],media:null,brand:''};
   const hit=eanCache(ean);if(hit)return hit; // no gastar dos consultas en el mismo código
@@ -1660,9 +1672,9 @@ async function scanTitle(){ // buscar a mano sin salir del escáner ni perder lo
   box.innerHTML='<div style="color:var(--txt2);padding:12px">Buscando…</div>';
   let r=[],err='';
   try{
-    const [a,b]=await Promise.all(['movie','tv'].map(k=>tmdb('/search/'+k,{query:q,include_adult:'false'})));
+    const [a,b]=await Promise.all([searchFilms(q).then(results=>({results})),tmdb('/search/tv',{query:q,include_adult:'false'})]);
     const sg=await sagasFor([q],(a.results||[]).slice(0,2).map(movieBase)).catch(()=>[]);
-    const mv=(a.results||[]).slice(0,8).map(movieBase),sg3=sg.slice(0,3); // la saga, siempre a la vista
+    const mv=(a.results||[]).slice(0,20).map(movieBase),sg3=sg.slice(0,3); // la saga, siempre a la vista
     r=PACKY.test(q)?[...sg3,...mv]:[...mv.slice(0,2),...sg3,...mv.slice(2)];
     r.push(...(b.results||[]).slice(0,4).map(tvBase));
     const p=parseProduct(q);
@@ -1676,7 +1688,7 @@ async function scanTitle(){ // buscar a mano sin salir del escáner ni perder lo
   }catch(e){err=e.message==='NOKEY'?'Falta la clave de TMDB en ⚙️ Ajustes.':'No se pudo consultar TMDB. Inténtalo otra vez.';}
   if(seq!==scanSeq||!box.isConnected)return;
   scanHits=r;
-  box.innerHTML=r.length?'<h3>¿Cuál es?</h3>'+hitsHTML():`<div class="note">${err||'Sin resultados. Prueba con el título original.'}</div>`;
+  box.innerHTML=r.length?'<h3>¿Cuál es?</h3>'+hitsHTML():`<div class="note">${err||'Sin resultados. Prueba con el título original o añade el año, por ejemplo «Salvaje 1953».'}</div>`;
 }
 const isASIN=c=>/^B0[A-Z0-9]{8}$/.test(c);
 const codeKey=c=>(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^0+/,'');
@@ -1695,6 +1707,10 @@ async function lookupEAN(ean){
     return;
   }
   pendingEd={barcode:ean};
+  if(/^X0[A-Z0-9]{8}$/.test(ean)){
+    box.innerHTML=manualHTML(ean,`<b>${ean}</b> es una <b>etiqueta interna de Amazon</b>, no el código de la película, así que no se puede consultar. El bueno es el de <b>13 cifras</b> (12 en las de EE. UU.): suele estar debajo de esa pegatina o en el plástico. Si no lo ves, escribe el título:`).replace(/<div style="font-size:13px;margin-top:8px">Mirar qué edición es:.*?<\/div>/,'');
+    return;
+  }
   if(!isASIN(ean)&&/\D/.test(ean)){box.innerHTML=manualHTML(ean,`<b>${esc(ean)}</b> es una referencia, no un código de barras, así que no se puede consultar. Escribe el título y se guardará en la edición:`);return;}
   if(!isASIN(ean)&&!validEAN(ean)){box.innerHTML=manualHTML(ean,`El código <b>${esc(ean)}</b> no es correcto: revisa los números, seguramente falta o sobra alguno. Si es así en la caja, escribe el título:`);return;}
   if(!S.settings.bcKey&&!EXTRA[ean]){
@@ -2301,7 +2317,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (o)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
