@@ -53,7 +53,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .card .cinfo{padding:8px 10px;flex:1;display:flex;flex-direction:column;gap:3px}
 .card .ctitle{font-size:13.5px;font-weight:700;line-height:1.25}
 .card .cmeta{font-size:12px;color:var(--txt2)}
-.card .ribbons{position:absolute;top:6px;left:6px;right:6px;display:flex;justify-content:space-between;pointer-events:none}
+.card .ribbons{z-index:2;position:absolute;top:6px;left:6px;right:6px;display:flex;justify-content:space-between;pointer-events:none}
 .pill{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:rgba(13,17,23,.85)}
 .pill.seen{color:var(--green)}
 .pill.unseen{color:var(--txt2)}
@@ -111,7 +111,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .settings-box input{width:100%}
 #scanner-video{width:100%;max-height:320px;border-radius:10px;background:#000}
 .tag{display:inline-block;background:var(--bg3);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--txt2);margin:0 4px 4px 0}
-.watched-btn{position:absolute;bottom:64px;right:8px;z-index:3;background:rgba(13,17,23,.85);border:1px solid var(--border);border-radius:50%;width:32px;height:32px;font-size:15px;display:flex;align-items:center;justify-content:center}
+.watched-btn{position:absolute;bottom:8px;right:8px;z-index:3;background:rgba(13,17,23,.85);border:1px solid var(--border);border-radius:50%;width:32px;height:32px;font-size:15px;display:flex;align-items:center;justify-content:center}
 .pbar{height:5px;background:var(--bg3);border-radius:3px;overflow:hidden;margin-top:5px}
 .pbar>div{height:100%;background:var(--green)}
 .ep-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);font-size:13.5px}
@@ -126,6 +126,13 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .next-row:hover{border-color:var(--acc)}
 .next-row img{width:42px;height:63px;object-fit:cover;border-radius:6px;background:var(--bg3)}
 .next-row .when{margin-left:auto;text-align:right;font-size:12.5px;color:var(--acc);font-weight:700;white-space:nowrap}
+.flags{display:flex;flex-direction:column;gap:4px;margin-top:auto;padding-top:6px}
+.flag{display:flex;align-items:center;gap:6px;width:100%;min-height:30px;text-align:left;background:var(--bg3);border:1px solid var(--border);color:var(--txt2);border-radius:7px;padding:4px 7px;font-size:12px;line-height:1.2;overflow-wrap:anywhere}
+.flag.on{border-color:var(--acc);color:var(--txt)}
+.flag .bx{flex:none;width:14px;height:14px;border:1.5px solid var(--txt2);border-radius:4px;font-size:11px;line-height:11px;text-align:center;font-weight:800}
+.flag.on .bx{background:var(--acc);border-color:var(--acc);color:#1a1a1a}
+.ficha-flags .flags{flex-direction:row;flex-wrap:wrap;margin:14px 0 0}
+.ficha-flags .flag{width:auto;font-size:13.5px;padding:7px 12px}
 @media(max-width:600px){
   .grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
   .ficha-top img{width:140px}
@@ -253,16 +260,56 @@ function cardHTML(m,opts={}){
       ${m.tmdbRating?`<span class="pill rate">★ ${m.tmdbRating}</span>`:'<span></span>'}
       ${fmt?`<span class="pill fmt">${fmt}</span>`:(opts.showWatched?`<span class="pill ${m.watched?'seen':'unseen'}">${m.watched?'Vista':'Sin ver'}</span>`:'')}
     </div>
-    ${poster}${watched}
+    <div style="position:relative">${poster}${watched}</div>
     <div class="cinfo">
       <div class="ctitle">${esc(m.title)}</div>
       <div class="cmeta">${esc(m.year||'')}${m.country?' · '+esc(m.country):''}${ed&&ed.price?' · '+(+ed.price).toFixed(2)+' €':''}</div>
+      ${opts.flags?flagsHTML(m):''}
     </div>
   </div>`;
 }
 
+/* ============ UBICACIÓN Y MARCAS ============ */
+const FLAGS=[['pend','Pendiente de ver'],['maro','Ver con Maro']];
+function locations(){return [...new Set(S.collection.map(m=>m.loc).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));}
+function flagsHTML(m){
+  const a=`${m.id},${!!m.tv}`;
+  return `<div class="flags" data-flags="${itemKey(m)}" onclick="event.stopPropagation()">
+    <button class="flag ${m.loc?'on':''}" title="Dónde está guardada" onclick="openLocation(${a})">📍 <span>${m.loc?esc(m.loc):'Sin ubicación'}</span></button>
+    ${FLAGS.map(([k,t])=>`<button class="flag ${m[k]?'on':''}" role="checkbox" aria-checked="${!!m[k]}" onclick="toggleFlag(${a},'${k}')"><span class="bx">${m[k]?'✓':''}</span><span>${t}</span></button>`).join('')}
+  </div>`;
+}
+function refreshFlags(m){
+  document.querySelectorAll(`[data-flags="${itemKey(m)}"]`).forEach(el=>{el.outerHTML=flagsHTML(m);});
+}
+function toggleFlag(id,tv,k){
+  const m=inCollection(id,tv);if(!m)return;
+  m[k]=!m[k];save();
+  if(currentTab==='coleccion'&&!$('modal-bg').classList.contains('open'))renderColeccion(); // actualiza también contadores y filtros
+  else refreshFlags(m);
+}
+function openLocation(id,tv){
+  const m=inCollection(id,tv);if(!m)return;
+  const back=$('modal-bg').classList.contains('open');
+  openModal(`<h3 style="margin:0 34px 12px 0">📍 ¿Dónde está «${esc(m.title)}»?</h3>
+    ${locations().length?`<div class="chips">${locations().map((l,i)=>`<button class="chip ${m.loc===l?'on':''}" onclick="setLocation(${id},${!!tv},locations()[${i}],${back})">${esc(l)}</button>`).join('')}</div>`:''}
+    <div class="toolbar"><input type="text" id="loc-input" maxlength="60" placeholder="Nueva ubicación… (ej. Salón, balda 2)" onkeydown="if(event.key==='Enter')setLocation(${id},${!!tv},this.value,${back})">
+      <button class="btn" onclick="setLocation(${id},${!!tv},$('loc-input').value,${back})">Guardar</button></div>
+    ${m.loc?`<button class="btn-danger" onclick="setLocation(${id},${!!tv},null,${back})">Quitar ubicación</button>`:''}`);
+}
+function setLocation(id,tv,loc,back){
+  const m=inCollection(id,tv);if(!m)return;
+  if(loc!==null){
+    loc=loc.trim().replace(/\s+/g,' ');
+    if(!loc){toast('Escribe o elige una ubicación');return;}
+    loc=locations().find(l=>l.toLowerCase()===loc.toLowerCase())||loc; // evita duplicar «Salón» y «salón»
+  }
+  m.loc=loc||'';save();toast(loc?'📍 '+loc:'Ubicación quitada');
+  if(back)window[fichaFn(tv)](id);else closeModal();
+}
+
 /* ============ COLECCIÓN ============ */
-let colFilters={text:'',genre:'',format:'',watched:'',sort:'dateAdded',dir:-1};
+let colFilters={text:'',genre:'',format:'',watched:'',loc:'',sort:'dateAdded',dir:-1};
 function sortMovies(arr,sort,dir){
   const v=m=>{
     switch(sort){
@@ -270,6 +317,7 @@ function sortMovies(arr,sort,dir){
       case 'year':return +m.year||0;
       case 'rating':return m.tmdbRating||0;
       case 'country':return m.country||'';
+      case 'loc':return m.loc||'';
       case 'price':return m.editions&&m.editions.length?Math.min(...m.editions.map(e=>+e.price||Infinity)):Infinity;
       case 'format':return m.editions&&m.editions[0]?m.editions[0].format:'';
       default:return m.dateAdded||0;
@@ -299,6 +347,12 @@ function filterControls(prefix,f,showFormat){
       <option value="">Vistas y sin ver</option>
       <option value="1" ${f.watched==='1'?'selected':''}>Vistas</option>
       <option value="0" ${f.watched==='0'?'selected':''}>Sin ver</option>
+      ${FLAGS.map(([k,t])=>`<option value="${k}" ${f.watched===k?'selected':''}>${t}</option>`).join('')}
+    </select>
+    <select onchange="${prefix}F('loc',this.value)">
+      <option value="">Ubicación: todas</option>
+      <option value="__sin" ${f.loc==='__sin'?'selected':''}>Sin ubicación</option>
+      ${locations().map(l=>`<option value="${esc(l)}" ${f.loc===l?'selected':''}>${esc(l)}</option>`).join('')}
     </select>`:''}
     <select onchange="${prefix}F('sort',this.value)">
       <option value="dateAdded" ${f.sort==='dateAdded'?'selected':''}>Orden: añadida</option>
@@ -307,7 +361,8 @@ function filterControls(prefix,f,showFormat){
       <option value="rating" ${f.sort==='rating'?'selected':''}>Nota</option>
       <option value="country" ${f.sort==='country'?'selected':''}>País</option>
       ${showFormat?`<option value="price" ${f.sort==='price'?'selected':''}>Precio</option>
-      <option value="format" ${f.sort==='format'?'selected':''}>Formato</option>`:''}
+      <option value="format" ${f.sort==='format'?'selected':''}>Formato</option>
+      <option value="loc" ${f.sort==='loc'?'selected':''}>Ubicación</option>`:''}
     </select>
     <button class="btn2 btn-sm" onclick="${prefix}F('dir',null)" title="Invertir orden">${f.dir===1?'↑':'↓'}</button>
   </div>`;
@@ -317,7 +372,8 @@ function applyFilters(arr,f){
     (!f.text||(m.title||'').toLowerCase().includes(f.text.toLowerCase())) &&
     (!f.genre||(m.genres||[]).includes(f.genre)) &&
     (!f.format||(m.editions||[]).some(e=>e.format===f.format)) &&
-    (f.watched===''||!!m.watched===(f.watched==='1'))
+    (!f.watched||(['0','1'].includes(f.watched)?!!m.watched===(f.watched==='1'):!!m[f.watched])) &&
+    (!f.loc||(f.loc==='__sin'?!m.loc:m.loc===f.loc))
   );
 }
 function keepFocus(id,render){
@@ -340,15 +396,17 @@ function renderColeccion(){
       <span><b>${S.collection.length}</b> películas</span>
       <span><b>${S.collection.flatMap(m=>m.editions||[]).length}</b> ediciones</span>
       <span><b>${vistas}</b> vistas</span>
+      <span><b>${S.collection.filter(m=>m.pend).length}</b> pendientes</span>
+      <span><b>${S.collection.filter(m=>m.maro).length}</b> con Maro</span>
       <span>Valor: <b>${totalGasto.toFixed(2)} €</b></span>
     </div>
     ${filterControls('col',colFilters,true)}
-    ${arr.length?`<div class="grid">${arr.map(m=>cardHTML(m,{showWatched:true})).join('')}</div>`
+    ${arr.length?`<div class="grid">${arr.map(m=>cardHTML(m,{showWatched:true,flags:true})).join('')}</div>`
       :`<div class="empty"><div class="big">📀</div>${S.collection.length?'Ninguna película coincide con los filtros.':'Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.'}</div>`}`;
 }
 function toggleWatched(id,tv){
   const m=inCollection(id,tv)||inWishlist(id,tv);
-  if(m){m.watched=!m.watched;save();if(currentTab!=='buscar')showTab(currentTab);}
+  if(m){m.watched=!m.watched;if(m.watched)m.pend=false;save();if(currentTab!=='buscar')showTab(currentTab);}
 }
 
 /* ============ WISHLIST ============ */
@@ -442,7 +500,7 @@ let pendingMovie=null; // película aún no en colección al añadir edición
 function editEdition(id,idx,tv){const m=inCollection(id,tv);if(m)openModal(editionFormHTML(id,m.editions[idx],idx,tv));}
 function editionsHTML(m,tv){
   if(!m||!m.editions)return '';
-  return `<h3>Mis ediciones</h3><div class="ed-list">
+  return `<div class="ficha-flags">${flagsHTML(m)}</div><h3>Mis ediciones</h3><div class="ed-list">
     ${m.editions.map((e,i)=>`<div class="ed-item">
       <div><div class="ed-main">${esc(e.format)} · ${esc(e.type)}</div>
       <div class="ed-sub">${e.price!=null?(+e.price).toFixed(2)+' € · ':''}${esc(e.store||'')}${e.discs>1?` · ${e.discs} discos`:''}${e.barcode?` · EAN ${esc(e.barcode)}`:''}${e.notes?` · ${esc(e.notes)}`:''}</div></div>
@@ -1091,6 +1149,8 @@ function renderAjustes(){
   updated_at timestamptz not null default now()
 );
 alter table public.cinemateca enable row level security;
+grant select, insert, update, delete on table public.cinemateca to authenticated;
+drop policy if exists "cada usuario solo su fila" on public.cinemateca;
 create policy "cada usuario solo su fila"
   on public.cinemateca for all
   using (auth.uid() = user_id)
@@ -1125,7 +1185,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 28-12-2026</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
