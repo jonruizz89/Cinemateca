@@ -126,6 +126,11 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .next-row:hover{border-color:var(--acc)}
 .next-row img{width:42px;height:63px;object-fit:cover;border-radius:6px;background:var(--bg3)}
 .next-row .when{margin-left:auto;text-align:right;font-size:12.5px;color:var(--acc);font-weight:700;white-space:nowrap}
+.placing .card .flags,.placing .card .watched-btn{pointer-events:none}
+.placing .card.here{border-color:var(--green);box-shadow:0 0 0 2px var(--green)}
+.placing .grid{padding-bottom:110px}
+.place-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--bg2);border-top:2px solid var(--green);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:14px}
+.place-bar .pt{flex:1 1 200px;max-width:560px;overflow-wrap:anywhere}
 .flags{display:flex;flex-direction:column;gap:4px;margin-top:auto;padding-top:6px}
 .flag{display:flex;align-items:center;gap:6px;width:100%;min-height:30px;text-align:left;background:var(--bg3);border:1px solid var(--border);color:var(--txt2);border-radius:7px;padding:4px 7px;font-size:12px;line-height:1.2;overflow-wrap:anywhere}
 .flag.on{border-color:var(--acc);color:var(--txt)}
@@ -237,6 +242,7 @@ function renderNav(){
   $('nav').innerHTML=TABS.map(t=>`<button class="${t.id===currentTab?'active':''}" onclick="showTab('${t.id}')">${t.label}${t.badge?`<span class="badge">${t.badge()}</span>`:''}</button>`).join('');
 }
 function showTab(id){
+  if(id!=='coleccion')placing=null;
   currentTab=id;renderNav();
   document.querySelectorAll('.tab').forEach(el=>el.classList.remove('active'));
   $('tab-'+id).classList.add('active');
@@ -255,7 +261,8 @@ function cardHTML(m,opts={}){
   const fmt=ed?esc(ed.format):'';
   const poster=m.poster?`<img loading="lazy" src="${IMG+m.poster}" alt="">`:`<div class="noposter">🎬</div>`;
   const watched=opts.showWatched?`<button class="watched-btn" title="Visto/No visto" onclick="event.stopPropagation();toggleWatched(${m.id},${!!m.tv})">${m.watched?'✅':'👁️'}</button>`:'';
-  return `<div class="card" onclick="${m.tv?'openFichaTV':'openFicha'}(${m.id})">
+  const place=opts.flags&&placing;
+  return `<div class="card${place&&m.loc===placing?' here':''}" onclick="${place?`placeTap(this,${m.id},${!!m.tv})`:`${m.tv?'openFichaTV':'openFicha'}(${m.id})`}">
     <div class="ribbons">
       ${m.tmdbRating?`<span class="pill rate">★ ${m.tmdbRating}</span>`:'<span></span>'}
       ${fmt?`<span class="pill fmt">${fmt}</span>`:(opts.showWatched?`<span class="pill ${m.watched?'seen':'unseen'}">${m.watched?'Vista':'Sin ver'}</span>`:'')}
@@ -300,12 +307,45 @@ function openLocation(id,tv){
 function setLocation(id,tv,loc,back){
   const m=inCollection(id,tv);if(!m)return;
   if(loc!==null){
-    loc=loc.trim().replace(/\s+/g,' ');
+    loc=cleanLoc(loc);
     if(!loc){toast('Escribe o elige una ubicación');return;}
-    loc=locations().find(l=>l.toLowerCase()===loc.toLowerCase())||loc; // evita duplicar «Salón» y «salón»
   }
   m.loc=loc||'';save();toast(loc?'📍 '+loc:'Ubicación quitada');
   if(back)window[fichaFn(tv)](id);else closeModal();
+}
+
+/* Colocar varias: se elige una ubicación y se van tocando las películas */
+let placing=null,placePrev={};
+function openPlacing(){
+  openModal(`<h3 style="margin:0 34px 6px 0">📍 Colocar varias películas</h3>
+    <p style="font-size:13.5px;color:var(--txt2);margin-bottom:12px">Elige una ubicación y después toca todas las películas que están ahí.</p>
+    ${locations().length?`<div class="chips">${locations().map((l,i)=>`<button class="chip ${placing===l?'on':''}" onclick="startPlacing(locations()[${i}])">${esc(l)}</button>`).join('')}</div>`:''}
+    <div class="toolbar"><input type="text" id="place-input" maxlength="60" placeholder="Nueva ubicación… (ej. Salón, balda 2)" onkeydown="if(event.key==='Enter')startPlacing(this.value)">
+      <button class="btn" onclick="startPlacing($('place-input').value)">Empezar</button></div>`);
+}
+function cleanLoc(loc){
+  loc=(loc||'').trim().replace(/\s+/g,' ');
+  return locations().find(l=>l.toLowerCase()===loc.toLowerCase())||loc; // evita duplicar «Salón» y «salón»
+}
+function startPlacing(loc){
+  loc=cleanLoc(loc);
+  if(!loc){toast('Escribe o elige una ubicación');return;}
+  placing=loc;placePrev={};closeModal();
+}
+function stopPlacing(){placing=null;placePrev={};renderColeccion();}
+function placeBarHTML(){
+  return `<div class="place-bar"><div class="pt">📍 <b>${esc(placing)}</b> · <span id="place-count">${placeCount()}</span><br><span style="font-size:12px;color:var(--txt2)">Toca una película para ponerla aquí; otra vez para deshacer.</span></div>
+    <button class="btn2" onclick="openPlacing()">Cambiar</button><button class="btn" onclick="stopPlacing()">Terminar</button></div>`;
+}
+function placeCount(){const n=S.collection.filter(m=>m.loc===placing).length;return n+(n===1?' película':' películas');}
+function placeTap(el,id,tv){
+  const m=inCollection(id,tv);if(!m||!placing)return;
+  const k=itemKey(m);
+  if(m.loc===placing){m.loc=placePrev[k]||'';delete placePrev[k];}
+  else{placePrev[k]=m.loc||'';m.loc=placing;}
+  save();refreshFlags(m);
+  el.classList.toggle('here',m.loc===placing); // sin redibujar: la película no desaparece aunque haya filtros
+  $('place-count').textContent=placeCount();
 }
 
 /* ============ COLECCIÓN ============ */
@@ -384,6 +424,7 @@ function keepFocus(id,render){
 function colF(k,v){if(k==='dir')colFilters.dir*=-1;else colFilters[k]=v;if(k==='text')keepFocus('col-text',renderColeccion);else renderColeccion();}
 function renderColeccion(){
   const el=$('tab-coleccion');
+  el.classList.toggle('placing',!!placing);
   const arr=sortMovies(applyFilters(S.collection,colFilters),colFilters.sort,colFilters.dir);
   const totalGasto=S.collection.flatMap(m=>m.editions||[]).reduce((s,e)=>s+(+e.price||0),0);
   const vistas=S.collection.filter(m=>m.watched).length;
@@ -391,6 +432,7 @@ function renderColeccion(){
     <div class="toolbar"><h2 style="margin:0;flex:1">Mi colección</h2>
       <button class="btn" onclick="showTab('buscar')">＋ Añadir película</button>
       <button class="btn2" onclick="openScanner()">📷 Escanear código</button>
+      ${S.collection.length?'<button class="btn2" onclick="openPlacing()">📍 Colocar varias</button>':''}
     </div>
     <div class="statbar">
       <span><b>${S.collection.length}</b> películas</span>
@@ -400,6 +442,7 @@ function renderColeccion(){
       <span><b>${S.collection.filter(m=>m.maro).length}</b> con Maro</span>
       <span>Valor: <b>${totalGasto.toFixed(2)} €</b></span>
     </div>
+    ${placing?placeBarHTML():''}
     ${filterControls('col',colFilters,true)}
     ${arr.length?`<div class="grid">${arr.map(m=>cardHTML(m,{showWatched:true,flags:true})).join('')}</div>`
       :`<div class="empty"><div class="big">📀</div>${S.collection.length?'Ninguna película coincide con los filtros.':'Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.'}</div>`}`;
@@ -1185,7 +1228,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (b)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
