@@ -154,6 +154,14 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .plink{background:none;border:none;color:var(--blue);font-size:inherit;padding:0;text-align:inherit}
 .flags{display:flex;flex-direction:column;gap:4px;margin-top:auto;padding-top:6px}
 .flag{display:flex;align-items:center;gap:6px;width:100%;min-height:30px;text-align:left;background:var(--bg3);border:1px solid var(--border);color:var(--txt2);border-radius:7px;padding:4px 7px;font-size:12px;line-height:1.2;overflow-wrap:anywhere}
+.flag.pick{padding:11px 12px;font-size:14.5px;margin-bottom:6px}
+.flag.pick .bx{width:18px;height:18px;font-size:13px;line-height:15px}
+.gchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
+.gchips .chip{flex:none}
+.gsec{margin:20px 0 10px;padding-bottom:5px;border-bottom:1px solid var(--border)}
+.minis{display:flex;flex:none}
+.minis img{width:34px;height:51px;object-fit:cover;border-radius:4px;border:1px solid var(--bg2);margin-left:-12px;background:var(--bg3)}
+.minis img:first-child{margin-left:0}
 .flag.on{border-color:var(--acc);color:var(--txt)}
 .flag .bx{flex:none;width:14px;height:14px;border:1.5px solid var(--txt2);border-radius:4px;font-size:11px;line-height:11px;text-align:center;font-weight:800}
 .flag.on .bx{background:var(--acc);border-color:var(--acc);color:#1a1a1a}
@@ -217,12 +225,37 @@ function normEditions(s){
       if(m.loc&&e.loc===undefined)e.loc=m.loc;
       if(m.tv){
         if(e.season===undefined)e.season=seasonOf(e.notes);
-        ['pend','maro','watched'].forEach(k=>{if(m[k]&&e[k]===undefined)e[k]=true;});
+        if(m.watched&&e.watched===undefined)e.watched=true;
       }
     });
-    if(m.editions.length){delete m.loc;if(m.tv){delete m.pend;delete m.maro;delete m.watched;}}
+    if(m.editions.length){delete m.loc;if(m.tv)delete m.watched;}
   });
+  flagsToLists(s);
+  const GEN={'Action & Adventure':'Acción y aventura','Sci-Fi & Fantasy':'Sci-Fi y fantasía','War & Politics':'Guerra y política','Kids':'Infantil','News':'Noticias','Soap':'Telenovela','Talk':'Talk show'};
+  [s.collection,s.wishlist,s.series,...(s.lists||[]).map(l=>l.movies)].forEach(a=>(a||[]).forEach(m=>{if(m.genres&&m.genres.some(g=>GEN[g]))m.genres=[...new Set(m.genres.map(g=>GEN[g]||g))];}));
   return s;
+}
+/* Los antiguos checks pasan a ser listas normales (una sola vez; siempre con el mismo resultado en todos los dispositivos) */
+function lkey(o){return (o.tv?'t':'m')+o.id+(o.eid?'_'+o.eid:'');}
+function listItem(m,e,added){
+  const o={id:m.id,title:m.title,originalTitle:m.originalTitle||'',year:m.year||'',poster:m.poster||null,tmdbRating:m.tmdbRating||null,genres:m.genres||[],country:m.country||'',dateAdded:added};
+  if(m.tv){o.tv=true;if(e&&e.id){o.eid=e.id;o.season=e.season||'';if(e.poster)o.poster=e.poster;}}
+  return o;
+}
+function listNorm(n){return (n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');}
+function flagsToLists(s){
+  s.lists=s.lists||[];s.settings=s.settings||{};
+  [['pend','Pendiente de ver'],['maro','Ver con Maro']].forEach(([k,name])=>{
+    let l=s.lists.find(x=>x.id===k)||s.lists.find(x=>listNorm(x.name)===listNorm(name));
+    if(!l&&!s.settings.listsV){l={id:k,name,movies:[],sort:'dateAdded',dir:-1};s.lists.push(l);}
+    const put=(m,e)=>{if(!l)return;const it=listItem(m,e,m.dateAdded||0);if(!l.movies.some(x=>lkey(x)===lkey(it)))l.movies.push(it);};
+    (s.collection||[]).forEach(m=>{
+      if(m.tv)(m.editions||[]).forEach(e=>{if(e[k]||m[k])put(m,e);delete e[k];});
+      else if(m[k])put(m,null);
+      delete m[k];
+    });
+  });
+  s.settings.listsV=1;
 }
 function seasonOf(t,media){
   if(media&&media.season!=null&&/^\d+$/.test(String(media.season)))return String(media.season);
@@ -240,7 +273,7 @@ function seasonOf(t,media){
 function seasonLabel(e){return !e||!e.season?'':/^\d+$/.test(e.season)?'Temporada '+e.season:/^\d+-\d+$/.test(e.season)?'Temporadas '+e.season:e.season==='Completa'?'Serie completa':e.season;}
 /* Una entrada de la colección = una edición física */
 function entries(){return S.collection.flatMap(m=>m.editions&&m.editions.length?m.editions.map(e=>({m,e})):[{m,e:null}]);}
-function holder(m,e){return m.tv&&e?e:m;} // en películas, «pendiente/Maro/vista» valen para todas sus ediciones
+function holder(m,e){return m.tv&&e?e:m;} // en películas, «vista» vale para todas sus ediciones
 function edOf(m,eid){return (m.editions||[]).find(e=>e.id===eid)||null;}
 function isWatched(m,e){
   const o=holder(m,e);
@@ -251,6 +284,7 @@ function isWatched(m,e){
   }
   return false;
 }
+let LI=null; // índice de listas por título (se rehace al guardar)
 let S = load();
 function load(){
   try{
@@ -262,6 +296,7 @@ function load(){
   return clone(DEFAULTS);
 }
 function save(skipSync){
+  LI=null;
   try{
     localStorage.setItem('cinemateca',JSON.stringify(S));
     if(!skipSync)localStorage.setItem('cinemateca_updated',Date.now());
@@ -359,25 +394,59 @@ function cardHTML(m,opts={}){
 }
 
 /* ============ UBICACIÓN Y MARCAS ============ */
-const FLAGS=[['pend','Pendiente de ver'],['maro','Ver con Maro']];
+/* Listas a las que pertenece una película o una temporada concreta */
+function listsOf(m,e){
+  if(!LI){LI=new Map();S.lists.forEach(l=>l.movies.forEach(x=>{const k=lkey(x);if(!LI.has(k))LI.set(k,[]);LI.get(k).push(l);}));}
+  const k=(m.tv?'t':'m')+m.id,a=LI.get(k)||[],b=m.tv&&e&&e.id?LI.get(k+'_'+e.id)||[]:[];
+  return S.lists.filter(l=>a.includes(l)||b.includes(l));
+}
 function locations(){return [...new Set(entries().map(({m,e})=>(e||m).loc).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));}
 function flagsHTML(m,e,show='todo'){
-  const a=`${m.id},${!!m.tv},'${e&&e.id||''}'`,loc=(e||m).loc,o=holder(m,e);
+  const a=`${m.id},${!!m.tv},'${e&&e.id||''}'`,loc=(e||m).loc,ls=show==='loc'?[]:listsOf(m,e);
   return `<div class="flags" data-flags="${itemKey(m)}" data-eid="${e&&e.id||''}" data-show="${show}" onclick="event.stopPropagation()">
     ${show!=='marcas'?`<button class="flag ${loc?'on':''}" title="Dónde está guardada" onclick="openLocation(${a})">📍 <span>${loc?esc(loc):'Sin ubicación'}</span></button>`:''}
-    ${show!=='loc'?FLAGS.map(([k,t])=>`<button class="flag ${o[k]?'on':''}" role="checkbox" aria-checked="${!!o[k]}" onclick="toggleFlag(${a},'${k}')"><span class="bx">${o[k]?'✓':''}</span><span>${t}</span></button>`).join(''):''}
+    ${show!=='loc'?`<button class="flag ${ls.length?'on':''}" title="Añadir o quitar de listas" onclick="openLists(${a})">📁 <span>${ls.length?esc(ls.slice(0,2).map(l=>l.name).join(', '))+(ls.length>2?' +'+(ls.length-2):''):'Añadir a listas'}</span></button>`:''}
   </div>`;
 }
 function refreshFlags(m){
   document.querySelectorAll(`[data-flags="${itemKey(m)}"]`).forEach(el=>{el.outerHTML=flagsHTML(m,edOf(m,el.dataset.eid),el.dataset.show);});
 }
-function toggleFlag(id,tv,eid,k){
+/* Selector de listas con casillas */
+let pick=null;
+function openLists(id,tv,eid){
   const m=inCollection(id,tv);if(!m)return;
-  const o=holder(m,edOf(m,eid));
-  o[k]=!o[k];save();
-  if(currentTab==='coleccion'&&!$('modal-bg').classList.contains('open'))renderColeccion(); // actualiza también contadores y filtros
-  else refreshFlags(m);
+  const back=$('modal-bg').classList.contains('open');
+  pick={m,e:tv?edOf(m,eid):null,back:back?()=>window[fichaFn(tv)](id):null};renderPick();
 }
+function openListsFor(base){ // desde una ficha, esté o no en la colección
+  pick={m:base,e:null,back:()=>window[fichaFn(base.tv)](base.id)};renderPick();
+}
+function pickIn(l){return listsOf(pick.m,pick.e).includes(l);}
+function renderPick(){
+  const top=$('modal-bg').scrollTop;
+  openModal(`<h3 style="margin:0 34px 12px 0">📁 Listas de «${esc(edName(pick.m,pick.e))}»</h3>
+    ${S.lists.length?S.lists.map((l,i)=>{const on=pickIn(l);return `<button class="flag pick ${on?'on':''}" role="checkbox" aria-checked="${on}" onclick="togglePick(${i})"><span class="bx">${on?'✓':''}</span><span style="flex:1">${esc(l.name)}</span><span style="color:var(--txt2)">${l.movies.length}</span></button>`;}).join(''):'<p style="color:var(--txt2);font-size:13.5px;margin-bottom:10px">Aún no tienes listas: crea la primera aquí.</p>'}
+    <div class="toolbar" style="margin:14px 0 6px"><input type="text" id="new-list" maxlength="60" placeholder="Nueva lista…" onkeydown="if(event.key==='Enter')createPick()">
+      <button class="btn2" onclick="createPick()">＋ Crear</button></div>
+    <div class="actions"><button class="btn" onclick="donePick()">Hecho</button></div>`);
+  $('modal-bg').scrollTop=top;
+}
+function setInList(l,m,e,on){
+  const k=(m.tv?'t':'m')+m.id,ke=m.tv&&e&&e.id?k+'_'+e.id:k;
+  // al quitar una temporada, también se quita la serie entera si era eso lo que había
+  l.movies=l.movies.filter(x=>lkey(x)!==ke&&(on||lkey(x)!==k));
+  if(on)l.movies.push(listItem(m,e,Date.now()));
+}
+function togglePick(i){const l=S.lists[i];if(!l||!pick)return;setInList(l,pick.m,pick.e,!pickIn(l));save();renderPick();}
+function makeList(name){
+  name=(name||'').trim().replace(/\s+/g,' ');
+  if(!name){toast('Escribe un nombre para la lista');return null;}
+  const same=S.lists.find(l=>listNorm(l.name)===listNorm(name)&&listNorm(name));
+  if(same){toast('Ya tienes una lista con ese nombre');return same;}
+  const l={id:newId(),name,movies:[],sort:'dateAdded',dir:-1};S.lists.push(l);return l;
+}
+function createPick(){const l=makeList($('new-list').value);if(!l)return;setInList(l,pick.m,pick.e,true);save();renderPick();}
+function donePick(){const b=pick&&pick.back;pick=null;if(b)b();else closeModal();}
 function edName(m,e){return m.title+(e&&m.tv&&seasonLabel(e)?' · '+seasonLabel(e):'');}
 function openLocation(id,tv,eid){
   const m=inCollection(id,tv);if(!m)return;
@@ -433,7 +502,7 @@ function placeTap(el,id,tv,eid){
 }
 
 /* ============ COLECCIÓN ============ */
-let colFilters={text:'',genre:'',format:'',watched:'',loc:'',extra:null,sort:'dateAdded',dir:-1};
+let colFilters={text:'',genre:'',format:'',watched:'',loc:'',list:'',extra:null,sort:'dateAdded',dir:-1};
 function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
   const M=x=>x.m||x,E=x=>x.m?x.e:null;
   const v=x=>{
@@ -443,6 +512,7 @@ function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
       case 'year':return +m.year||0;
       case 'rating':return m.tmdbRating||0;
       case 'country':return m.country||'';
+      case 'genre':return (m.genres||[])[0]||'';
       case 'director':return ((credOf(m)||{}).d||[]).map(p=>p[1]).join(', ');
       case 'loc':return (e||m).loc||'';
       case 'price':return e&&+e.price||Infinity;
@@ -463,10 +533,10 @@ function filterControls(prefix,f,showFormat){
   const allGenres=[...new Set([...S.collection,...S.wishlist].flatMap(m=>m.genres||[]))].sort();
   return `<div class="toolbar">
     <input type="text" id="${prefix}-text" placeholder="${showFormat?'Título, director o actor…':'Filtrar por título…'}" value="${esc(f.text)}" oninput="${prefix}F('text',this.value)">
-    <select onchange="${prefix}F('genre',this.value)">
+    ${showFormat?'':`<select onchange="${prefix}F('genre',this.value)">
       <option value="">Género: todos</option>
       ${allGenres.map(g=>`<option ${f.genre===g?'selected':''}>${esc(g)}</option>`).join('')}
-    </select>
+    </select>`}
     ${showFormat?`<select onchange="${prefix}F('format',this.value)">
       <option value="">Formato: todos</option>
       ${FORMATOS.map(x=>`<option ${f.format===x?'selected':''}>${x}</option>`).join('')}
@@ -475,7 +545,11 @@ function filterControls(prefix,f,showFormat){
       <option value="">Vistas y sin ver</option>
       <option value="1" ${f.watched==='1'?'selected':''}>Vistas</option>
       <option value="0" ${f.watched==='0'?'selected':''}>Sin ver</option>
-      ${FLAGS.map(([k,t])=>`<option value="${k}" ${f.watched===k?'selected':''}>${t}</option>`).join('')}
+    </select>
+    <select onchange="${prefix}F('list',this.value)">
+      <option value="">Lista: todas</option>
+      ${S.lists.map(l=>`<option value="${esc(l.id)}" ${f.list===l.id?'selected':''}>📁 ${esc(l.name)}</option>`).join('')}
+      <option value="__sin" ${f.list==='__sin'?'selected':''}>En ninguna lista</option>
     </select>
     <select onchange="${prefix}F('loc',this.value)">
       <option value="">Ubicación: todas</option>
@@ -486,6 +560,7 @@ function filterControls(prefix,f,showFormat){
       <option value="dateAdded" ${f.sort==='dateAdded'?'selected':''}>Orden: añadida</option>
       <option value="title" ${f.sort==='title'?'selected':''}>Título</option>
       <option value="year" ${f.sort==='year'?'selected':''}>Año</option>
+      <option value="genre" ${f.sort==='genre'?'selected':''}>Género</option>
       <option value="rating" ${f.sort==='rating'?'selected':''}>Nota</option>
       <option value="country" ${f.sort==='country'?'selected':''}>País</option>
       ${showFormat?`<option value="director" ${f.sort==='director'?'selected':''}>Director</option>`:''}
@@ -498,12 +573,13 @@ function filterControls(prefix,f,showFormat){
 }
 function applyFilters(arr,f){
   return arr.filter(x=>{
-    const m=x.m||x,e=x.m?x.e:null,loc=(e||m).loc,o=holder(m,e);
+    const m=x.m||x,e=x.m?x.e:null,loc=(e||m).loc;
     return (!f.text||NORM2(edName(m,e)).includes(NORM2(f.text))||(!!x.m&&f.text.length>2&&peopleText(m).includes(NORM2(f.text)))) &&
     (!f.extra||matchExtra(m,f.extra)) &&
     (!f.genre||(m.genres||[]).includes(f.genre)) &&
     (!f.format||(!!e&&e.format===f.format)) &&
-    (!f.watched||(['0','1'].includes(f.watched)?isWatched(m,e)===(f.watched==='1'):!!o[f.watched])) &&
+    (!f.watched||isWatched(m,e)===(f.watched==='1')) &&
+    (!f.list||(f.list==='__sin'?!listsOf(m,e).length:listsOf(m,e).some(l=>l.id===f.list))) &&
     (!f.loc||(f.loc==='__sin'?!loc:loc===f.loc));
   });
 }
@@ -538,6 +614,7 @@ function renderColeccion(){
   const all=entries(),arr=sortMovies(applyFilters(all,colFilters),colFilters.sort,colFilters.dir);
   const totalGasto=all.reduce((s,{e})=>s+(e&&+e.price||0),0);
   const cuenta=fn=>new Set(all.filter(fn).map(({m,e})=>holder(m,e))).size;
+  const gx=($('tab-coleccion').querySelector('.gchips')||{}).scrollLeft||0;
   el.innerHTML=`
     <div class="toolbar"><h2 style="margin:0;flex:1">Mi colección</h2>
       <button class="btn" onclick="showTab('buscar')">＋ Añadir película</button>
@@ -548,21 +625,34 @@ function renderColeccion(){
       <span><b>${all.length}</b> ediciones</span>
       <span><b>${S.collection.length}</b> títulos</span>
       <span><b>${cuenta(({m,e})=>isWatched(m,e))}</b> vistas</span>
-      <span><b>${cuenta(({m,e})=>holder(m,e).pend)}</b> pendientes</span>
-      <span><b>${cuenta(({m,e})=>holder(m,e).maro)}</b> con Maro</span>
       <span>Valor: <b>${totalGasto.toFixed(2)} €</b></span>
     </div>
     ${placing?placeBarHTML():''}
     ${filterControls('col',colFilters,true)}
+    ${genreChips(all)}
     ${colFilters.extra?`<div class="chips"><button class="chip on" onclick="colF('extra',null)">${esc(colFilters.extra.label)} · ${new Set(arr.map(x=>x.m)).size} ✕</button></div>`:''}
-    ${arr.length?`<div class="grid">${arr.map(({m,e})=>cardHTML(m,{e,showWatched:true,flags:true})).join('')}</div>`
+    ${arr.length?gridHTML(arr,colFilters.sort,({m,e})=>cardHTML(m,{e,showWatched:true,flags:true}))
       :`<div class="empty"><div class="big">📀</div>${S.collection.length?'Ninguna película coincide con los filtros.':'Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.'}</div>`}`;
+  const gc=el.querySelector('.gchips');if(gc)gc.scrollLeft=gx; // no perder el sitio en las categorías
   loadSeasonPosters();loadCredits();
+}
+function genreChips(all){
+  const c={};new Set(all.map(x=>x.m)).forEach(m=>(m.genres||[]).forEach(g=>c[g]=(c[g]||0)+1));
+  const gs=Object.keys(c).sort((a,b)=>a.localeCompare(b,'es'));
+  if(!gs.length)return '';
+  return `<div class="chips gchips"><button class="chip ${colFilters.genre?'':'on'}" onclick="colF('genre','')">Todas</button>${gs.map(g=>`<button class="chip ${colFilters.genre===g?'on':''}" onclick="colF('genre',${esc(JSON.stringify(g))})">${esc(g)} ${c[g]}</button>`).join('')}</div>`;
+}
+/* Al ordenar por género, una sección por género (el principal de cada título) */
+function gridHTML(arr,sort,card){
+  if(sort!=='genre')return `<div class="grid">${arr.map(card).join('')}</div>`;
+  const secs=new Map();arr.forEach(x=>{const g=((x.m||x).genres||[])[0]||'Sin género';if(!secs.has(g))secs.set(g,[]);secs.get(g).push(x);});
+  return [...secs].map(([g,l])=>`<h3 class="gsec">${esc(g)} · ${l.length}</h3><div class="grid">${l.map(card).join('')}</div>`).join('');
 }
 function toggleWatched(id,tv,eid){
   const m=inCollection(id,tv)||inWishlist(id,tv);if(!m)return;
   const e=edOf(m,eid),o=holder(m,e);
-  o.watched=!isWatched(m,e);if(o.watched)o.pend=false;
+  o.watched=!isWatched(m,e);
+  if(o.watched){const l=S.lists.find(x=>x.id==='pend')||S.lists.find(x=>listNorm(x.name)==='pendientedever');if(l&&listsOf(m,e).includes(l))setInList(l,m,e,false);}
   save();if(currentTab!=='buscar')showTab(currentTab);
 }
 
@@ -591,48 +681,58 @@ function renderListas(){
     el.innerHTML=`
       <div class="toolbar">
         <button class="btn2 btn-sm" onclick="openListId=null;renderListas()">← Listas</button>
-        <h2 style="margin:0;flex:1">${esc(l.name)}</h2>
-        <select onchange="listSort('${l.id}',this.value)">
-          ${['dateAdded:Añadida','title:Título','year:Año','rating:Nota','country:País'].map(o=>{const[v,t]=o.split(':');return `<option value="${v}" ${l.sort===v?'selected':''}>${t}</option>`;}).join('')}
+        <h2 style="margin:0;flex:1 1 160px">${esc(l.name)} <span style="color:var(--txt2);font-size:14px">${movies.length}</span></h2>
+        <select onchange="listSort('${esc(l.id)}',this.value)">
+          ${['dateAdded:Añadida','title:Título','year:Año','genre:Género','rating:Nota','country:País'].map(o=>{const[v,t]=o.split(':');return `<option value="${v}" ${l.sort===v?'selected':''}>${t}</option>`;}).join('')}
         </select>
-        <button class="btn-danger btn-sm" onclick="deleteList('${l.id}')">Eliminar lista</button>
+        <button class="btn2 btn-sm" onclick="listDir('${esc(l.id)}')" title="Invertir orden">${(l.dir||1)===1?'↑':'↓'}</button>
+        <button class="btn2 btn-sm" onclick="renameList('${esc(l.id)}')">✎ Renombrar</button>
+        <button class="btn-danger btn-sm" onclick="deleteList('${esc(l.id)}')">Eliminar lista</button>
       </div>
-      ${movies.length?`<div class="grid">${movies.map(m=>cardHTML(m)).join('')}</div>`
-        :`<div class="empty">Lista vacía. Añade películas desde su ficha (botón «＋ Lista»).</div>`}`;
+      ${movies.length?gridHTML(movies,l.sort,listCard)
+        :`<div class="empty">Lista vacía. Pulsa «📁 Añadir a listas» en cualquier película de tu colección o en su ficha.</div>`}`;
     return;
   }
   el.innerHTML=`
     <div class="toolbar"><h2 style="margin:0;flex:1">Mis listas</h2>
       <button class="btn" onclick="newList()">＋ Nueva lista</button></div>
     ${S.lists.length?S.lists.map(l=>`
-      <div class="list-row" onclick="openListId='${l.id}';renderListas()">
-        <div><div class="ln">📁 ${esc(l.name)}</div><div class="lc">${l.movies.length} película${l.movies.length!==1?'s':''}</div></div>
+      <div class="list-row" onclick="openListId='${esc(l.id)}';renderListas()">
+        ${l.movies.some(x=>x.poster)?`<div class="minis">${l.movies.filter(x=>x.poster).slice(-3).reverse().map(x=>`<img loading="lazy" src="${IMGP+x.poster}" alt="">`).join('')}</div>`:''}
+        <div style="flex:1;min-width:0"><div class="ln">📁 ${esc(l.name)}</div><div class="lc">${l.movies.length} título${l.movies.length!==1?'s':''}</div></div>
         <span style="color:var(--txt2)">›</span>
       </div>`).join('')
       :`<div class="empty"><div class="big">📁</div>Crea listas para organizar tu cine: «Westerns imprescindibles», «Steelbooks», «Pendientes de A24»…</div>`}`;
 }
+function listCard(x){
+  const m=inCollection(x.id,x.tv),e=m&&x.eid?edOf(m,x.eid):null;
+  const card=cardHTML(x,{e:e||(x.season?{season:x.season,type:'Estándar',poster:x.poster,id:x.eid}:undefined)});
+  const where=m?[...new Set((e?[e]:m.editions).map(y=>y.loc).filter(Boolean))].join(', '):'';
+  return card.replace(/<\/div>\s*<\/div>\s*$/,`<div class="flags" onclick="event.stopPropagation()">${m?`<span style="font-size:12px;color:var(--green)">✓ En tu colección${where?' · 📍 '+esc(where):''}</span>`:''}<button class="flag" onclick="dropFromList('${esc(lkey(x))}')">✕ <span>Quitar de la lista</span></button></div></div></div>`);
+}
+function dropFromList(k){
+  const l=S.lists.find(x=>x.id===openListId);if(!l)return;
+  l.movies=l.movies.filter(x=>lkey(x)!==k);save();toast('Quitada de «'+l.name+'»');renderListas();
+}
+function listDir(id){const l=S.lists.find(x=>x.id===id);l.dir=(l.dir||1)*-1;save();renderListas();}
+function renameList(id){
+  const l=S.lists.find(x=>x.id===id),n=(prompt('Nuevo nombre de la lista:',l.name)||'').trim();
+  if(!n||n===l.name)return;
+  if(S.lists.some(x=>x!==l&&listNorm(x.name)===listNorm(n))){toast('Ya tienes una lista con ese nombre');return;}
+  l.name=n.slice(0,60);save();renderListas();
+}
 function newList(){
   const name=prompt('Nombre de la lista:');
-  if(!name)return;
-  S.lists.push({id:Date.now().toString(36),name,movies:[],sort:'dateAdded',dir:1});
-  save();renderListas();
+  if(name===null)return;
+  const l=makeList(name);if(!l)return;
+  save();openListId=l.id;renderListas();
 }
 function deleteList(id){
-  if(!confirm('¿Eliminar esta lista?'))return;
+  if(!confirm('¿Eliminar esta lista? Las películas siguen en tu colección.'))return;
+  if(colFilters.list===id)colFilters.list='';
   S.lists=S.lists.filter(l=>l.id!==id);openListId=null;save();renderListas();
 }
 function listSort(id,v){const l=S.lists.find(x=>x.id===id);l.sort=v;save();renderListas();}
-function addToList(movieData){
-  if(!S.lists.length){toast('Primero crea una lista en la pestaña «Listas»');return;}
-  const opts=S.lists.map((l,i)=>`${i+1}. ${l.name}`).join('\n');
-  const n=prompt('¿A qué lista? Escribe el número:\n'+opts);
-  const l=S.lists[parseInt(n)-1];
-  if(!l)return;
-  if(l.movies.find(m=>isItem(m,movieData.id,movieData.tv))){toast('Ya está en esa lista');return;}
-  l.movies.push({...movieData,dateAdded:Date.now()});
-  save();toast('Añadida a «'+l.name+'»');
-}
-
 /* ============ EDICIONES ============ */
 function fichaFn(tv){return tv?'openFichaTV':'openFicha';}
 let pendingEd=null; // datos del último código escaneado, se rellenan en la edición nueva
@@ -774,7 +874,7 @@ async function openFicha(id){
           :`<button class="btn" onclick='pendingMovie=${JSON.stringify(base).replace(/'/g,"&#39;")};openModal(editionFormHTML(${id}))'>＋ Colección</button>`}
         ${wish?`<button class="btn2" onclick="removeFromWishlist(${id})">❤️ En deseos · quitar</button>`
           :(local?'':`<button class="btn2" onclick='addToWishlist(${JSON.stringify(base).replace(/'/g,"&#39;")})'>❤️ Deseos</button>`)}
-        <button class="btn2" onclick='addToList(${JSON.stringify(base).replace(/'/g,"&#39;")})'>＋ Lista</button>
+        <button class="btn2" onclick='openListsFor(${JSON.stringify(base).replace(/'/g,"&#39;")})'>📁 Listas</button>
         ${local?`<button class="btn2" onclick="toggleWatched(${id});openFicha(${id})">${local.watched?'✅ Vista':'👁️ Marcar vista'}</button>`:''}
       </div>
     </div>
@@ -1337,7 +1437,7 @@ async function openFichaTV(id){
           :`<button class="btn" onclick='followSeries(${JSON.stringify(base).replace(/'/g,"&#39;")})'>＋ Seguir serie</button>`}
         ${local?`<button class="btn2" onclick="removeFromCollection(${id},true)">✓ En colección · quitar</button>`
           :`<button class="btn2" onclick='pendingMovie=${JSON.stringify(base).replace(/'/g,"&#39;")};openModal(editionFormHTML(${id},{},-1,true))'>＋ Colección física</button>`}
-        <button class="btn2" onclick='addToList(${JSON.stringify(base).replace(/'/g,"&#39;")})'>＋ Lista</button>
+        <button class="btn2" onclick='openListsFor(${JSON.stringify(base).replace(/'/g,"&#39;")})'>📁 Listas</button>
       </div>
     </div>
   </div>
@@ -1484,11 +1584,11 @@ function matchExtra(m,x){
   return x.t==='s'?!!c.s&&c.s[0]===x.v:(c[x.t]||[]).some(p=>p[0]===x.v);
 }
 function showMine(t,v,label){
-  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',extra:{t,v,label}};
+  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',list:'',extra:{t,v,label}};
   currentTab='coleccion';closeModal();showTab('coleccion');window.scrollTo(0,0);
 }
 function showBy(k,v){
-  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',extra:null,[k]:v};
+  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',list:'',extra:null,[k]:v};
   showTab('coleccion');window.scrollTo(0,0);
 }
 /* Películas que tienes: en la colección o marcadas a mano (p. ej. dentro de un pack) */
@@ -1743,7 +1843,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (i)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (j)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
@@ -2076,7 +2176,7 @@ function mergeState(b,l,r,preferLocal){
   const item=(bi,li,ri)=>mergeObj(bi,li,ri,(k,bv,lv,rv)=>{
     if(k==='eps')return mergeObj(bv,lv,rv,(_,__,x,y)=>x||y);
     if(k==='editions')return mergeArr(bv,lv,rv,o=>o.id,item);
-    if(k==='movies')return mergeArr(bv,lv,rv,itemKey,item);
+    if(k==='movies')return mergeArr(bv,lv,rv,lkey,item);
     return pick(k,bv,lv,rv);
   });
   const out={...r,...l};
