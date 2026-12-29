@@ -140,6 +140,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .ficha-flags .flag{width:auto;font-size:13.5px;padding:7px 12px}
 @media(max-width:600px){
   .grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+  #tab-coleccion .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ficha-top img{width:140px}
   .form-grid{grid-template-columns:1fr}
 }
@@ -330,7 +331,7 @@ function cleanLoc(loc){
 function startPlacing(loc){
   loc=cleanLoc(loc);
   if(!loc){toast('Escribe o elige una ubicación');return;}
-  placing=loc;placePrev={};closeModal();
+  placing=loc;placePrev={};closeModal();renderColeccion();
 }
 function stopPlacing(){placing=null;placePrev={};renderColeccion();}
 function placeBarHTML(){
@@ -1228,7 +1229,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (b)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (c)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
