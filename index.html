@@ -412,6 +412,97 @@ function cardHTML(m,opts={}){
   </div>`;
 }
 
+/* ============ REPETIDAS ============ */
+function needAsk(m){ // en series, una temporada que aún no tienes se añade sin preguntar
+  const s=pendingEd.season;
+  return m.editions.some(e=>!m.tv||!s||!e.season||e.season===s);
+}
+function edLine(m,e){return [m.tv?seasonLabel(e):'',e.format,e.type!=='Estándar'?e.type:'',e.loc?'📍 '+e.loc:'',e.barcode?'código '+e.barcode:'sin código'].filter(Boolean).join(' · ');}
+/* Al escanear algo que ya está en la colección: ¿es la misma caja o es otra? */
+function askSame(i){
+  const b=scanHits[i],m=inCollection(b.id,b.tv),ed=pendingEd;
+  const libres=m.editions.filter(e=>!e.pid&&!e.barcode&&(!m.tv||!e.season||!ed.season||e.season===ed.season)),otras=m.editions.filter(e=>!libres.includes(e));
+  openModal(`<h2 style="margin-right:36px">Ya tienes «${esc(m.title)}»</h2>
+    <p style="font-size:14px;color:var(--txt2);margin:6px 0 12px">Has escaneado <b>${esc(ed.notes||'el código '+ed.barcode)}</b>. ¿Es una de estas?</p>
+    ${libres.map(e=>`<div class="ed-item" style="margin-bottom:8px;border-color:var(--acc)"><div style="flex:1 1 180px"><div class="ed-main">${esc(edLine(m,e))}</div>${e.notes?`<div class="ed-sub">${esc(e.notes)}</div>`:''}</div>
+      <button class="btn" onclick="sameEdition(${m.id},${!!m.tv},'${e.id}')">Sí, es esta</button></div>`).join('')}
+    ${otras.length?`<p style="font-size:13px;color:var(--txt2);margin:12px 0 6px">También tienes, con otro código o dentro de un pack:</p>${otras.map(e=>`<div class="ed-item" style="margin-bottom:6px;opacity:.75"><div class="ed-main" style="font-weight:500;font-size:13.5px">${e.pid?'📦 «'+esc(e.pname)+'»':esc(edLine(m,e))}</div></div>`).join('')}`:''}
+    <div class="actions"><button class="btn2" onclick="pickScan(${i},true)">＋ No, es otra: añadirla aparte</button><button class="btn2" onclick="openScanner()">Cancelar</button></div>`);
+}
+function sameEdition(id,tv,eid){
+  const m=inCollection(id,tv),e=m&&edOf(m,eid),p=pendingEd;if(!e||!p)return;
+  e.barcode=p.barcode;
+  if(!e.notes&&p.notes)e.notes=p.notes;
+  if((e.discs||1)===1&&p.discs)e.discs=p.discs;
+  if(e.type==='Estándar'&&p.type&&p.type!=='Estándar')e.type=p.type;
+  if(tv&&!e.season&&p.season){e.season=p.season;e.poster=undefined;askedPosters.delete(id);}
+  pendingEd=null;save();scanDone('Código guardado en «'+edName(m,tv?e:null)+'»','No se ha duplicado. La próxima vez que la escanees, la app la reconocerá.',`${fichaFn(tv)}(${id})`,'Ver ficha');
+}
+function scanDone(t,sub,fn,label){
+  openModal(`<div style="text-align:center;padding:14px 0"><div style="font-size:34px">✅</div><h3 style="margin:6px 0 6px">${esc(t)}</h3><p style="font-size:13.5px;color:var(--txt2);margin-bottom:14px">${esc(sub)}</p>
+    <div class="actions" style="justify-content:center"><button class="btn" onclick="openScanner()">📷 Escanear otra</button><button class="btn2" onclick="${fn}">${label}</button></div></div>`);
+}
+/* Tener dos ejemplares iguales, a propósito */
+const pairKey=(a,b)=>'n'+[a,b].sort().join('-');
+function addCopy(id,tv,eid){
+  const m=inCollection(id,tv),e=m&&edOf(m,eid);if(!e)return;
+  const now=Date.now(),pid=e.pid?newId():null,src=e.pid?packEntries(e.pid):[{m,e}];
+  src.forEach(x=>{
+    const c={...clone(x.e),id:pid?(pid+'f'+x.m.id).slice(0,40):newId(),added:now,loc:'',price:null};
+    if(pid)c.pid=pid;delete c.watched;
+    x.m.editions.push(c);if(!pid)marks()[pairKey(x.e.id,c.id)]=1;
+  });
+  pendingEd=null;save();
+  scanDone('Segunda copia guardada','«'+(e.pname||edName(m,tv?e:null))+'» sale ahora dos veces en tu colección, cada una con su ubicación.',pid?`openPackView('${pid}')`:`${fichaFn(tv)}(${id})`,pid?'Ver pack':'Ver ficha');
+}
+/* Revisión de posibles duplicados ya guardados */
+function dupes(){
+  const out=[],M=marks();
+  S.collection.forEach(m=>{
+    const l=m.editions.filter(e=>!e.pid),pk1=m.editions.find(e=>e.pid);
+    for(let i=0;i<l.length;i++){
+      for(let j=i+1;j<l.length;j++){
+        const a=l[i],b=l[j],ka=codeKey(a.barcode),kb=codeKey(b.barcode);
+        if(M[pairKey(a.id,b.id)]||(m.tv&&a.season&&b.season&&a.season!==b.season))continue;
+        if(ka&&kb?ka===kb:ka||kb?true:a.format===b.format&&a.type===b.type)out.push({m,a:kb&&!ka?b:a,b:kb&&!ka?a:b});
+      }
+      if(pk1&&!l[i].barcode&&(l[i].type==='Pack/Box Set'||PACKY.test(l[i].notes||''))&&!M[pairKey(pk1.pid,l[i].id)])out.push({m,a:pk1,b:l[i]});
+    }
+  });
+  return out;
+}
+function openDupes(){
+  const d=dupes();
+  if(!d.length){openModal('<div class="empty" style="margin-top:36px"><div class="big">👌</div>No quedan duplicados por revisar.</div><div class="actions"><button class="btn" onclick="closeModal()">Hecho</button></div>');return;}
+  openModal(`<h2 style="margin-right:36px">Posibles duplicados · ${d.length}</h2>
+    <p style="font-size:13.5px;color:var(--txt2);margin:6px 0 14px">Compáralos con tu estantería. Al unir, queda una sola con el código, la ubicación, el precio y las notas de ambas.</p>
+    ${d.map(({m,a,b})=>`<div class="ed-item" style="margin-bottom:10px;display:block"><div class="ed-main">${esc(edName(m,m.tv?a:null))}</div>
+      ${[a,b].map(e=>`<div class="ed-sub" style="margin-top:5px">${e.pid?'📦 Pack «'+esc(e.pname)+'»':esc(edLine(m,e))}${e.notes&&!e.pid?'<br><i>'+esc(e.notes)+'</i>':''}</div>`).join('')}
+      <div class="actions" style="margin-top:9px"><button class="btn btn-sm" onclick="mergeDupe(${m.id},${!!m.tv},'${a.id}','${b.id}')">Es la misma: unir</button><button class="btn2 btn-sm" onclick="keepDupe('${a.pid||a.id}','${b.id}')">Tengo las dos</button></div></div>`).join('')}`);
+}
+function keepDupe(a,b){marks()[pairKey(a,b)]=1;save();const t=$('modal-bg').scrollTop;openDupes();$('modal-bg').scrollTop=t;}
+function mergeDupe(id,tv,ka,kb){ // «a» se queda; «b» es la que no tenía código
+  const m=inCollection(id,tv),a=m&&edOf(m,ka),b=m&&edOf(m,kb);if(!a||!b)return;
+  if(a.pid)mates(m,a).forEach(e=>{if(!e.loc)e.loc=b.loc||'';});
+  else{
+    if(!b.barcode&&a.barcode&&b.format)a.format=b.format; // el formato lo escribiste tú; el del código podía faltar
+    if(!a.loc)a.loc=b.loc||'';
+    if((a.type||'Estándar')==='Estándar')a.type=b.type||'Estándar';
+    if(!a.barcode)a.barcode=b.barcode||'';
+    a.discs=Math.max(a.discs||1,b.discs||1);
+    if(b.notes&&!(a.notes||'').includes(b.notes))a.notes=[a.notes,b.notes].filter(Boolean).join(' · ');
+    if(tv&&!a.season)a.season=b.season;if(tv&&a.watched===undefined&&b.watched!==undefined)a.watched=b.watched;
+  }
+  if(!a.price&&b.price&&!(a.pid&&packEntries(a.pid).some(x=>x.e.price)))a.price=b.price;
+  if(!a.store&&b.store&&!a.pid)a.store=b.store;
+  m.editions=m.editions.filter(e=>e!==b);
+  if(tv)S.lists.forEach(l=>{ // las listas que apuntaban a la edición borrada
+    const from=lkey({tv,id,eid:kb}),to=lkey({tv,id,eid:ka}),has=l.movies.some(x=>lkey(x)===to);
+    l.movies=l.movies.filter(x=>!(has&&lkey(x)===from));l.movies.forEach(x=>{if(lkey(x)===from){x.eid=ka;x.season=a.season||x.season;}});
+  });
+  save();toast('Unidas en una sola');const t=$('modal-bg').scrollTop;openDupes();$('modal-bg').scrollTop=t;
+}
+
 /* ============ PACKS ============
    Un pack es una sola caja con varias películas: cada película lleva su edición, y todas comparten «pid». */
 function packEntries(pid){return entries().filter(x=>x.e&&x.e.pid===pid);}
@@ -516,12 +607,19 @@ async function openPack(saga,opt={}){
   }catch(e){err='No se pudo cargar la saga. Puedes añadir las películas a mano.';}
   if(pk!==me||!$('modal-bg').classList.contains('open'))return;
   me.films.sort((a,b)=>(a.date||'9')<(b.date||'9')?-1:1);
+  if(!me.edit&&!me.origin&&ed.barcode){
+    const ids=new Set(me.films.map(f=>f.id)),all=entries().filter(x=>x.e&&!x.m.tv&&!x.e.barcode);
+    const pac=all.find(x=>x.e.pid&&me.saga&&x.e.psaga===me.saga),solo=all.find(x=>!x.e.pid&&ids.has(x.m.id)&&(x.e.type==='Pack/Box Set'||PACKY.test(x.e.notes||'')));
+    if(pac)me.ya={t:'Ya tienes el pack «'+pac.e.pname+'» sin código.',fn:`packCode('${pac.e.pid}')`};
+    else if(solo)me.ya={t:'Ya tienes «'+(solo.e.notes||solo.m.title)+'» guardado como pack, sin código ni películas.',fn:`packOrigin(${solo.m.id},'${solo.e.id}')`};
+  }
   renderPack(err);
 }
 function renderPack(err){
   const e=pk.ed,sin=!e.format;
   openModal(`<h2 style="margin-right:36px">${pk.edit?'Editar pack':'📦 Añadir pack'}</h2>
     ${err?`<div class="note">${esc(err)}</div>`:''}
+    ${pk.ya?`<div class="note">⚠️ ${esc(pk.ya.t)} ¿Es este mismo?<div class="actions" style="margin-top:8px"><button class="btn btn-sm" onclick="${pk.ya.fn}">Sí, es el mismo</button><button class="btn2 btn-sm" onclick="pk.ya=null;this.closest('.note').remove()">No, es otro</button></div></div>`:''}
     <div class="form-grid">
       <label class="full">Nombre del pack<input id="pk-name" type="text" maxlength="90" value="${esc(pk.name)}"></label>
       <label>Formato<select id="ed-format">${sin?'<option value="">— Elige —</option>':''}${FORMATOS.map(f=>`<option ${e.format===f?'selected':''}>${f}</option>`).join('')}</select></label>
@@ -555,6 +653,16 @@ async function pkSearch(){
   $('pk-hits').innerHTML=pkHits.map((f,i)=>`<button class="flag" style="margin-bottom:5px;padding:8px 10px;font-size:14px" onclick="pkAdd(${i})">＋ <span>${esc(f.title)} <span style="color:var(--txt2)">${esc(f.date.slice(0,4))}</span></span></button>`).join('')||'<p style="color:var(--txt2);font-size:13.5px">Sin resultados.</p>';
 }
 function pkAdd(i){const f=pkHits[i];if(!pk.films.some(x=>x.id===f.id))pk.films.push(f);pk.sel.add(f.id);$('pk-hits').innerHTML='';$('pk-q').value='';pkList();}
+function packCode(pid){ // el pack ya estaba completo: solo faltaba el código
+  const c=pk.ed.barcode;packEntries(pid).forEach(x=>x.e.barcode=c);
+  pk=null;pendingEd=null;save();scanDone('Código guardado en el pack','No se ha duplicado.',`openPackView('${pid}')`,'Ver pack');
+}
+function packOrigin(id,eid){ // se completará el que ya había, sin crear otro
+  const e=edOf(inCollection(id,false),eid);pk.origin={id,eid};pk.ya=null;
+  const F=[['price','ed-price'],['store','ed-store']];F.forEach(([k,i])=>{if(e[k]&&!$(i).value)$(i).value=e[k];});
+  const n=packCount(e.notes);if(n){pk.sel=new Set(pk.films.slice(0,n).map(f=>f.id));}
+  pkList();const b=document.querySelector('#modal-body .note .btn');if(b)b.closest('.note').innerHTML='✅ Se completará el que ya tenías. Comprueba las películas y guarda.';
+}
 function pkCancel(){const b=pk&&pk.back;pk=null;if(b)b();else closeModal();}
 async function savePack(){
   const name=$('pk-name').value.trim(),me=pk;
@@ -918,6 +1026,7 @@ function renderColeccion(){
       <span><b>${cuenta(({m,e})=>isWatched(m,e))}</b> vistas</span>
       <span>Valor: <b>${totalGasto.toFixed(2)} €</b></span>
     </div>
+    ${(n=>n&&!placing?`<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 180px">🔎 ${n===1?'Hay 1 posible duplicado':'Hay '+n+' posibles duplicados'} en tu colección.</span><button class="btn2 btn-sm" onclick="openDupes()">Revisar</button></div>`:'')(dupes().length)}
     ${placing?placeBarHTML():''}
     ${filterControls('col',colFilters,true)}
     ${genreChips(all)}
@@ -1513,8 +1622,8 @@ function hitsHTML(){
     ${m.poster?`<img src="${IMGP+m.poster}" alt="">`:'<div class="noposter" style="width:42px;height:63px;font-size:18px;border-radius:6px">📦</div>'}
     <div><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--acc)">📦 Pack o saga: eliges qué películas trae</div></div><div class="when">＋ Añadir pack</div></div>`:`<div class="next-row" onclick="pickScan(${i})">
     ${m.poster?`<img src="${IMGP+m.poster}" alt="">`:'<div class="noposter" style="width:42px;height:63px;font-size:18px;border-radius:6px">🎬</div>'}
-    <div><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}${m.tv?' · Serie':''}${inCollection(m.id,m.tv)?' · ya tienes otra edición':''}</div></div>
-    <div class="when">＋ Añadir</div></div>`).join('');
+    <div><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}${m.tv?' · Serie':''}${inCollection(m.id,m.tv)?' · ya la tienes':''}</div></div>
+    <div class="when">${inCollection(m.id,m.tv)?'Comparar':'＋ Añadir'}</div></div>`).join('');
 }
 async function scanTitle(){ // buscar a mano sin salir del escáner ni perder los datos de la edición
   const q=$('ean-title').value.trim();if(!q)return;
@@ -1549,7 +1658,9 @@ async function lookupEAN(ean){
   const seq=++scanSeq,box=$('scan-result');
   const own=entries().filter(({e})=>e&&e.barcode&&codeKey(e.barcode)===codeKey(ean));
   if(own.length){
-    box.innerHTML=`<div class="note">✅ <b>Ya la tienes</b> en tu colección:</div><div class="grid" style="margin-top:10px">${groupPacks(own).map(x=>x.pack?packCardHTML(x):cardHTML(x.m,{e:x.e})).join('')}</div>`;
+    box.innerHTML=`<div class="note">✅ <b>Ya la tienes</b> en tu colección:</div><div class="grid" style="margin-top:10px">${groupPacks(own).map(x=>x.pack?packCardHTML(x):cardHTML(x.m,{e:x.e})).join('')}</div>
+      <p style="font-size:13px;color:var(--txt2);margin-top:10px">No se ha guardado nada nuevo.</p>
+      <div class="actions"><button class="btn" onclick="openScanner()">📷 Escanear otra</button><button class="btn2" onclick="addCopy(${own[0].m.id},${!!own[0].m.tv},'${own[0].e.id}')">＋ Tengo otra copia igual</button></div>`;
     return;
   }
   pendingEd={barcode:ean};
@@ -1578,9 +1689,10 @@ async function lookupEAN(ean){
     <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">No es ninguna de estas</summary>${manualHTML(ean,'Corrige el título y vuelve a buscar:',guess)}</details>`
     :manualHTML(ean,'No he encontrado la película a partir de ese nombre.'+err+' Corrige el título y elige la película:',guess));
 }
-async function pickScan(i){
+async function pickScan(i,nueva){
   const b=scanHits[i];if(!b)return;
   if(b.saga)return openPack(b,{name:pendingEd&&PACKY.test(pendingEd.notes||'')?parseProduct(pendingEd.notes).queries[0]:''});
+  if(!nueva&&pendingEd&&pendingEd.barcode&&inCollection(b.id,b.tv)&&needAsk(inCollection(b.id,b.tv))){askSame(i);return;}
   if(inCollection(b.id,b.tv))pendingMovie=null;
   else{
     pendingMovie=b;
@@ -2157,7 +2269,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (l)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (m)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
