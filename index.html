@@ -286,7 +286,7 @@ function seasonOf(t,media){
   if(r)return String(+r[1]);
   const O=[['first','primera','erste','premi[eè]re'],['second','segunda','zweite','deuxi[eè]me','seconde'],['third','tercera','dritte','troisi[eè]me'],['fourth','cuarta','vierte','quatri[eè]me'],['fifth','quinta','fünfte','cinqui[eè]me'],['sixth','sexta','sechste','sixi[eè]me'],['seventh','s[eé]ptima','siebte','septi[eè]me'],['eighth','octava','achte','huiti[eè]me'],['ninth','novena','neunte','neuvi[eè]me'],['tenth','d[eé]cima','zehnte','dixi[eè]me'],['eleventh','und[eé]cima','elfte'],['twelfth','duod[eé]cima','zwölfte'],['thirteenth'],['fourteenth'],['fifteenth'],['sixteenth'],['seventeenth'],['eighteenth'],['nineteenth'],['twentieth']];
   for(let i=O.length-1;i>=0;i--)if(new RegExp('(?:^|[^a-z])(?:'+O[i].join('|')+')\\s+'+S).test(t)||new RegExp(S+'\\s+(?:'+O[i].join('|')+')(?![a-z])').test(t))return String(i+1);
-  if(/complete series|serie completa|komplette serie|colecci[oó]n completa|int[ée]grale de la s[ée]rie|s[ée]rie int[ée]grale/.test(t))return 'Completa';
+  if(/complete series|serie completa|komplette serie|colecci[oó]n completa|complete seasons?(?!\s*\d)|complete collection|todas las temporadas|int[ée]grale de la s[ée]rie|s[ée]rie int[ée]grale/.test(t))return 'Completa';
   return '';
 }
 function seasonLabel(e){return !e||!e.season?'':/^\d+$/.test(e.season)?'Temporada '+e.season:/^\d+-\d+$/.test(e.season)?'Temporadas '+e.season:e.season==='Completa'?'Serie completa':e.season;}
@@ -1541,7 +1541,7 @@ function validEAN(c){
 }
 // Francés aparte: \b no reconoce la «é» inicial
 const RUIDO_FR=/(^|[\s\-–:,\/(+])(?:(?:coffret\s+)?[ée]dition\s+(?:sp[ée]ciale|limit[ée]e|collector|simple|standard|prestige|ultime|exclusive|int[ée]grale|\d+\s*(?:e|è|[èe]me)?\s*anniversaire)(?:\s+(?:fnac|collector|limit[ée]e|num[ée]rot[ée]e|steelbook|bo[iî]tier\s+\S+|et|\+))*|(?:exclusivit[ée]|sp[ée]ciale?)\s+fnac|bo[iî]tier\s+(?:m[ée]tal(?:lique)?|steelbook|sm7|schuber)?|coffret(?:\s+collector)?|fourreau|combo|import\s+\S+|vo\s*sous[- ]?titr\S*(?:\s+fran[cç]ais)?|sous[- ]titres?\s+\S+|vostf?r?|v\.?f\.?|version\s+(?:fran[cç]aise|longue|restaur[ée]e|int[ée]grale|remast[ée]ris[ée]e)|master haute d[ée]finition|(?:uncut|limitierte?\s+(?:edition|auflage)|cover\s+[a-z]|deutsche\s+(?:version|fassung)|neuauflage|erstauflage))(?=$|[\s\-–:,.\/)+\]])/gi;
-const RUIDO=/\b(?:4k|uhd|ultra\s*-?\s*hd|full hd|hd|3d|2d|blu\s*-?\s*rays?|bd|dvds?|vhs|steel\s*-?book|media\s*-?book|digi\s*-?book|digi\s*-?pac?k|slip\s*(?:cover|case)|o-?ring|keep\s*case|amaray|import(?:aci[oó]n)?|uk import|region\s*[abc0-9]|region free|\d+\s*-?\s*(?:disc|disco|disk)s?(?:\s+(?:set|edition))?|(?:limited|special|collector'?s?|anniversary|ultimate|deluxe|standard|limitierte?|sammler|extended|remastered)(?:\s+(?:collector'?s?|limited|special|anniversary))*\s*(?:edition|set|box|cut)?|(?:edici[oó]n|ed\.?)\s+(?:especial|limitada|coleccionistas?|met[aá]lica|aniversario|exclusiva|horizontal|\d+\s*aniversario)(?:\s+(?:met[aá]lica|limitada|coleccionistas?))*|\d+\s*(?:th|º|ª)?\s*(?:anniversary|aniversario|jubil[aä]ums?)(?:\s*edition)?|digital(?:\s+(?:copy|code|hd))?|v\.?o\.?s\.?e?\.?|(?:english|spanish|castellano) (?:audio|subtitles))\b/gi;
+const RUIDO=/\b(?:default constructor|unknown|varios|4k|uhd|ultra\s*-?\s*hd|full hd|hd|3d|2d|blu\s*-?\s*rays?|bd|dvds?|vhs|steel\s*-?book|media\s*-?book|digi\s*-?book|digi\s*-?pac?k|slip\s*(?:cover|case)|o-?ring|keep\s*case|amaray|import(?:aci[oó]n)?|uk import|region\s*[abc0-9]|region free|\d+\s*-?\s*(?:disc|disco|disk)s?(?:\s+(?:set|edition))?|(?:limited|special|collector'?s?|anniversary|ultimate|deluxe|standard|limitierte?|sammler|extended|remastered)(?:\s+(?:collector'?s?|limited|special|anniversary))*\s*(?:edition|set|box|cut)?|(?:edici[oó]n|ed\.?)\s+(?:especial|limitada|coleccionistas?|met[aá]lica|aniversario|exclusiva|horizontal|\d+\s*aniversario)(?:\s+(?:met[aá]lica|limitada|coleccionistas?))*|\d+\s*(?:th|º|ª)?\s*(?:anniversary|aniversario|jubil[aä]ums?)(?:\s*edition)?|digital(?:\s+(?:copy|code|hd))?|v\.?o\.?s\.?e?\.?|(?:english|spanish|castellano) (?:audio|subtitles))\b/gi;
 const EDWORDS=/4k|uhd|blu|dvd|\bbd\b|vhs|disc|region|edici|\bed\b|edition|steel|book|digi|slip|funda|import|audio|subt|limit|collector|colecc|aniversari|annivers|pack|trilog|set\b|extras|remaster|castellano|spanish|english|german|deutsch|temporada|season|staffel|libreto|postales|dition|coffret|bo[iî]tier|saison|int[ée]grale|fran[cç]ais|french|uncut|cover|limitiert/i;
 const NORM=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
 // Las tiendas anteponen (o añaden) el estudio al título: «Twentieth Century Fox Home Entertainment Los Goonies»
@@ -1566,8 +1566,9 @@ function parseProduct(raw,media,brand){
   const tidy=t=>t.replace(/[\[(][^\])]*[\])]?/g,' ').replace(RUIDO_FR,'$1 ').replace(RUIDO,' ').replace(RUIDO_FR,'$1 ')
     .replace(/(^|[\s\-–:,(])(?:l['’ ]?)?int[ée]grale(?:\s+(?:de la s[ée]rie|saisons?[\d\s\-–à]*))?|(^|\s)(?:la\s+)?(?:saisons?\s*\d+(?:\s*(?:à|-|–|et)\s*\d+)?|(?:premi|deuxi|troisi|quatri|cinqui|sixi|septi|huiti|neuvi|dixi)\S+\s+saison)/gi,' ')
     .replace(/\b(?:the\s+)?(?:complete\s+|full\s+|entire\s+)?(?:[a-z]+(?:th|st|nd|rd)|first|second|third|primera|segunda|tercera|cuarta|quinta|sexta|s[eé]ptima|octava|novena|d[eé]cima|\d{1,2}(?:st|nd|rd|th|ª)?)\s+(?:seasons?|temporadas?|staffeln?)(?:\s+completas?)?/gi,' ')
+    .replace(/(^|[\s:\-–\/(])(?:the\s+|la\s+|l['’])?(?:(?:complete|full|entire)\s+(?:seasons?|series|collection)|(?:serie|colecci[oó]n|saga)\s+(?:completa|integral)|todas las temporadas)(?=$|[\s:\-–\/,.)\]])/gi,'$1 ')
     .replace(/\b(?:temporadas?|seasons?|staffeln?)\s*[\d\-–, y&]*|\b(?:the\s+)?(?:complete series|serie completa|komplette serie)\b/gi,' ')
-    .replace(/\bedici[oó]n\s+[a-zà-ÿ]+/gi,' ').replace(/\s\+.*$/,' ').replace(/\s+/g,' ').replace(/^[\s\-–:,;|\/+·.]+|[\s\-–:,;|\/+·]+$/g,'').trim();
+    .replace(/\bedici[oó]n\s+[a-zà-ÿ]+/gi,' ').replace(/\s\+.*$/,' ').replace(/\s+/g,' ').replace(/^[\s\-–:,;|\/+·.]+|[\s\-–:,;|\/+·]+$/g,'').replace(/\s*[:\-–]\s*(?=\/)/g,' ').trim();
   const sobra=t=>/^(?:the|an?|la|el|los|las|le|les|l|der|die|das|una?|\W*\w?\W*)$/i.test(t);
   const main=sobra(tidy(raw))?raw.replace(/[\[(][^\])]*[\])]?/g,' ').replace(/\b(?:4k|uhd|blu-?\s?ray|dvd)\b/gi,' ').replace(/\s+/g,' ').trim():tidy(raw),qs=[];
   const add=q=>{q=(q||'').replace(/^[\s\-–:,]+|[\s\-–:,]+$/g,'').trim();if(q.length>1&&!qs.some(x=>x.toLowerCase()===q.toLowerCase()))qs.push(q);};
@@ -1591,6 +1592,16 @@ async function searchFilms(q,y){
   const [con,sin]=await Promise.all([s?find({query:s.q,year:s.y}).catch(()=>[]):[],find({query:q})]);
   return [...new Map([...con,...sin].map(r=>[r.id,r])).values()];
 }
+/* «Tintín y el secreto del unicornio» → «Tintín secreto unicornio»: TMDB exige que estén todas las palabras */
+const VACIAS=new Set('a al ante con contra de del desde e el en entre la las lo los o para por que se sin su sus un una unas unos y the of and an in on to at for from with le les l d du des et au aux un une der die das den dem des und von im zu ein eine'.split(' '));
+function keyWords(q){
+  const w=(q||'').split(/[\s:,;.\-–\/|·!¡?¿"'’()]+/).filter(Boolean),k=w.filter(x=>!VACIAS.has(NORM2(x)));
+  return k.length>1&&k.length<w.length?k.join(' '):'';
+}
+function fits(q,r){ // todas las palabras importantes aparecen en alguno de sus títulos
+  const k=(keyWords(q)||q||'').split(/\s+/).map(NORM).filter(Boolean),t=[r.title,r.name,r.original_title,r.original_name].filter(Boolean).map(NORM);
+  return k.length>0&&t.some(n=>k.every(x=>n.includes(x)));
+}
 async function findByProduct(p){
   const kinds=p.tv?['tv','movie']:['movie','tv'],raw=NORM(p.raw);
   const names=r=>[r.title,r.name,r.original_title,r.original_name].filter(Boolean).map(NORM).filter(t=>t.length>1);
@@ -1604,11 +1615,23 @@ async function findByProduct(p){
     if(strict)rs=rs.filter(r=>names(r).some(t=>t.length>3&&raw.includes(t))); // al recortar a ciegas, el título tiene que estar en el nombre
     return rs.map((r,i)=>({r,i,s:score(r)})).sort((a,b)=>b.s-a.s||a.i-b.i).slice(0,12).map(x=>kind==='tv'?tvBase(x.r):movieBase(x.r));
   };
-  for(const kind of kinds)for(const q of p.queries){const r=await run(kind,q);if(r.length)return r;}
+  const juntar=(...l)=>[...new Map(l.flat().map(x=>[(x.tv?'t':'m')+x.id,x])).values()].slice(0,12);
+  for(const kind of kinds)for(const q of p.queries){
+    const r=await run(kind,q),k=r.length<4?keyWords(q):'';
+    const mas=k?await run(kind,k):[];
+    if(r.length||mas.length)return juntar(r,mas);
+  }
   // Último recurso: ir quitando palabras por delante y por detrás
   const w=(p.queries[0]||'').split(/\s+/).slice(0,12),tries=[];
-  if(raw)for(let n=w.length-1;n>=1&&tries.length<24;n--)for(let k=w.length-n;k>=0;k--)tries.push(w.slice(k,k+n).join(' '));
-  for(const q of tries.slice(0,24)){if(q.length<4)continue;const r=await run(kinds[0],q,true);if(r.length)return r;}
+  if(raw){ // primero quitar por un extremo, luego por los dos
+    for(let k=1;k<w.length;k++)tries.push(w.slice(k).join(' '),w.slice(0,-k).join(' '));
+    for(let n=w.length-2;n>=1;n--)for(let k=1;k<w.length-n;k++)tries.push(w.slice(k,k+n).join(' '));
+  }
+  for(const q of [...new Set(tries)].slice(0,40)){
+    if(q.length<4)continue;
+    const r=await run(kinds[0],q,true),k=keyWords(q),mas=k&&k.split(' ').length>1?(await run(kinds[0],k)).filter(x=>fits(k,{title:x.title,original_title:x.originalTitle})):[];
+    if(r.length||mas.length)return juntar(mas,r);
+  }
   return [];
 }
 function eanCache(k,v){
@@ -1618,6 +1641,7 @@ function eanCache(k,v){
 }
 /* Códigos comprobados a mano que no están en Barcode Report */
 const EXTRA={
+  '8414533151283':'Midsommar (2019) [Blu-ray]',
   '8717418506902':'Pack Piratas del Caribe: 1-4 [Blu-ray]',
   '8414533000734':'Salvaje (1953) [DVD]',
   '5051889605737':'22.11.63 (Miniserie) [Blu-ray]',
@@ -1678,7 +1702,8 @@ async function scanTitle(){ // buscar a mano sin salir del escáner ni perder lo
     r=PACKY.test(q)?[...sg3,...mv]:[...mv.slice(0,2),...sg3,...mv.slice(2)];
     r.push(...(b.results||[]).slice(0,4).map(tvBase));
     const p=parseProduct(q);
-    if(!r.length)r=await findByProduct(p);
+    if(!r.filter(x=>!x.saga).length)r.push(...await findByProduct(p));
+    else if(mv.length<4&&keyWords(q))r.push(...(await searchFilms(keyWords(q)).catch(()=>[])).map(movieBase).filter(x=>!r.some(y=>!y.tv&&!y.saga&&y.id===x.id)).slice(0,10));
     if(pendingEd){ // completar solo lo que el código no había dicho
       if(p.format&&!pendingEd.format)pendingEd.format=p.format;
       if(p.type!=='Estándar'&&(!pendingEd.type||pendingEd.type==='Estándar'))pendingEd.type=p.type;
@@ -2317,7 +2342,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (b)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
