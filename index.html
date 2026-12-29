@@ -575,16 +575,16 @@ function dropPack(pid,which){
 }
 /* --- Crear o editar --- */
 let pk=null;
-const PACKY=/\bpack\b|box\s*set|\bbox\b|coffret|colecci[oó]n|\bcollection\b|trilog|quadrilog|tetralog|pentalog|hexalog|antholog|antolog|\bsaga\b|int[ée]grale|(?:^|[^\d.])1\s*(?:-|–|y|a|&|\+)\s*\d(?![\d.])|\bI\s*(?:-|–|a)\s*(?:II|III|IV|V|VI)\b|partes?\s+\d\s*(?:y|-|&)\s*\d|\d+\s*-?\s*(?:film|movie|pel[ií]cula)/i;
+const PACKY=/\bpack\b|box\s*set|\bbox\b|coffret|colecci[oó]n|\bcollection\b|trilog|quadrilog|tetralog|cuatrilog|pentalog|hexalog|antholog|antolog|\bsaga\b|int[ée]grale|(?:^|[^\d.])1\s*(?:-|–|y|a|&|\+)\s*\d(?![\d.])|\bI\s*(?:-|–|a)\s*(?:II|III|IV|V|VI)\b|partes?\s+\d\s*(?:y|-|&)\s*\d|\d+\s*-?\s*(?:film|movie|pel[ií]cula)/i;
 function packCount(t){ // cuántas películas dice traer el nombre
   t=t||'';let r=t.match(/\bI\s*(?:-|–|a)\s*(II|III|IV|V|VI)\b/);if(r)return {II:2,III:3,IV:4,V:5,VI:6}[r[1]];
   r=t.match(/(?:^|[^\d.])1\s*(?:-|–|y|a|&|\+)\s*(\d)(?![\d.])|partes?\s+1\s*(?:y|a|-|&)\s*(\d)/i);if(r)return +(r[1]||r[2]);
   r=t.match(/(\d{1,2})\s*-?\s*(?:film|movie|pel[ií]cula)/i);if(r)return +r[1];
-  return /quadrilog|tetralog/i.test(t)?4:/trilog/i.test(t)?3:0;
+  return /quadrilog|tetralog|cuatrilog/i.test(t)?4:/trilog/i.test(t)?3:0;
 }
 function sagaQueries(queries){
   const qs=[];
-  queries.forEach(q=>{const b=(q||'').replace(/\b(?:the\s+)?(?:complete|ultimate|definitive|completa)\b/gi,' ').replace(/\b(?:trilog\S*|pack|collection|colecci[oó]n|box\s*set|coffret|saga|quadrilog\S*|tetralog\S*|pentalog\S*|hexalog\S*|antholog\S*|antolog\S*|\d+\s*-?\s*(?:films?|movies?|pel[ií]culas?))(?![a-zà-ÿ])/gi,' ').replace(/(?:partes?\s+)?\b(?:1|I)\s*(?:-|–|y|a|&|\+)\s*(?:\d|II|III|IV|V|VI)\b/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–:,+]+|[\s\-–:,+]+$/g,'').trim();
+  queries.forEach(q=>{const b=(q||'').replace(/\b(?:the\s+)?(?:complete|ultimate|definitive|completa)\b/gi,' ').replace(/\b(?:trilog\S*|pack|collection|colecci[oó]n|box\s*set|coffret|saga|quadrilog\S*|tetralog\S*|cuatrilog\S*|pentalog\S*|hexalog\S*|antholog\S*|antolog\S*|\d+\s*-?\s*(?:films?|movies?|pel[ií]culas?))(?![a-zà-ÿ])/gi,' ').replace(/(?:partes?\s+)?\b(?:1|I)\s*(?:-|–|y|a|&|\+)\s*(?:\d|II|III|IV|V|VI)\b/g,' ').replace(/\s+/g,' ').replace(/^[\s\-–:,+]+|[\s\-–:,+]+$/g,'').trim();
     [b,b.replace(/^(?:the|la|el|los|las|le|les|die|der|das)\s+/i,'')].forEach(x=>{if(x.length>1&&!qs.includes(x))qs.push(x);});});
   return qs;
 }
@@ -1609,7 +1609,10 @@ function eanCache(k,v){
   if(!v)return c[k];
   c[k]=v;try{localStorage.setItem('cinemateca_ean',JSON.stringify(c));}catch(e){}
 }
+/* Códigos comprobados a mano que no están en Barcode Report */
+const EXTRA={'8717418506902':'Pack Piratas del Caribe: 1-4 [Blu-ray]'};
 async function fetchBarcode(ean){
+  if(EXTRA[ean])return {title:EXTRA[ean],media:null,brand:''};
   const hit=eanCache(ean);if(hit)return hit; // no gastar dos consultas en el mismo código
   let r;
   try{r=await fetch('https://barcodereport.com/api/v2/products/'+(isASIN(ean)?'asin/':'')+ean,{headers:{'X-API-Key':S.settings.bcKey}});}
@@ -1659,7 +1662,9 @@ async function scanTitle(){ // buscar a mano sin salir del escáner ni perder lo
   try{
     const [a,b]=await Promise.all(['movie','tv'].map(k=>tmdb('/search/'+k,{query:q,include_adult:'false'})));
     const sg=await sagasFor([q],(a.results||[]).slice(0,2).map(movieBase)).catch(()=>[]);
-    r=[...(PACKY.test(q)?sg:[]),...(a.results||[]).slice(0,8).map(movieBase),...(b.results||[]).slice(0,4).map(tvBase),...(PACKY.test(q)?[]:sg.slice(0,3))];
+    const mv=(a.results||[]).slice(0,8).map(movieBase),sg3=sg.slice(0,3); // la saga, siempre a la vista
+    r=PACKY.test(q)?[...sg3,...mv]:[...mv.slice(0,2),...sg3,...mv.slice(2)];
+    r.push(...(b.results||[]).slice(0,4).map(tvBase));
     const p=parseProduct(q);
     if(!r.length)r=await findByProduct(p);
     if(pendingEd){ // completar solo lo que el código no había dicho
@@ -1692,14 +1697,14 @@ async function lookupEAN(ean){
   pendingEd={barcode:ean};
   if(!isASIN(ean)&&/\D/.test(ean)){box.innerHTML=manualHTML(ean,`<b>${esc(ean)}</b> es una referencia, no un código de barras, así que no se puede consultar. Escribe el título y se guardará en la edición:`);return;}
   if(!isASIN(ean)&&!validEAN(ean)){box.innerHTML=manualHTML(ean,`El código <b>${esc(ean)}</b> no es correcto: revisa los números, seguramente falta o sobra alguno. Si es así en la caja, escribe el título:`);return;}
-  if(!S.settings.bcKey){
+  if(!S.settings.bcKey&&!EXTRA[ean]){
     box.innerHTML=manualHTML(ean,`Código <b>${ean}</b> leído. Para que la app reconozca la edición sola, añade la clave gratuita de Barcode Report en <b>⚙️ Ajustes</b>. Mientras tanto, escribe el título:`);
     return;
   }
   box.innerHTML='<div style="color:var(--txt2);padding:12px">Identificando '+ean+'…</div>';
   let prod;
   try{prod=await fetchBarcode(ean);}
-  catch(e){if(seq===scanSeq&&box.isConnected)box.innerHTML=manualHTML(ean,`<b>${ean}</b>: ${esc(e.message)} Escribe el título y el código se guardará en la edición.`);return;}
+  catch(e){if(seq===scanSeq&&box.isConnected)box.innerHTML=manualHTML(ean,`<b>${ean}</b>: ${esc(e.message)} Escribe el título y el código se guardará en la edición. Si es un pack, escribe la saga (por ejemplo, «Piratas del Caribe») y elige «Añadir pack».`);return;}
   const p=parseProduct(prod.title,prod.media,prod.brand);
   let hits=[],err='';
   try{
@@ -2296,7 +2301,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (n)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 29-12-2026 (o)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
