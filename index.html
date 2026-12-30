@@ -55,8 +55,6 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .card .cmeta{font-size:12px;color:var(--txt2)}
 .card .ribbons{z-index:2;position:absolute;top:6px;left:6px;right:6px;display:flex;justify-content:space-between;pointer-events:none}
 .pill{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:rgba(13,17,23,.85)}
-.pill.seen{color:var(--green)}
-.pill.unseen{color:var(--txt2)}
 .pill.fmt{color:var(--acc)}
 .pill.rate{color:var(--acc)}
 .empty{text-align:center;color:var(--txt2);padding:50px 20px;border:1px dashed var(--border);border-radius:12px}
@@ -82,6 +80,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .ratings{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
 .rating-box{background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:6px 12px;text-align:center;min-width:74px}
 .rating-box .v{font-size:17px;font-weight:800;color:var(--acc)}
+.rating-box select.v{padding:0 2px;background:none;border:none;text-align:center;cursor:pointer}.rating-box select.v option{color:var(--txt);background:var(--bg2)}
 .rating-box .l{font-size:10.5px;color:var(--txt2);text-transform:uppercase;letter-spacing:.5px}
 .providers{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .providers img{width:38px;height:38px;border-radius:9px}
@@ -113,7 +112,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .settings-box input{width:100%}
 #scanner-video{width:100%;max-height:320px;border-radius:10px;background:#000}
 .tag{display:inline-block;background:var(--bg3);border-radius:6px;padding:2px 8px;font-size:12px;color:var(--txt2);margin:0 4px 4px 0}
-.watched-btn{position:absolute;bottom:8px;right:8px;z-index:3;background:rgba(13,17,23,.85);border:1px solid var(--border);border-radius:50%;width:32px;height:32px;font-size:15px;display:flex;align-items:center;justify-content:center}
+.myvote{position:absolute;bottom:8px;right:8px;z-index:3;min-width:32px;height:32px;padding:0 6px;border-radius:8px;background:var(--acc);color:#1a1a1a;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center}.myvote.none{background:rgba(13,17,23,.85);color:var(--txt2);border:1px solid var(--border)}
 .pbar{height:5px;background:var(--bg3);border-radius:3px;overflow:hidden;margin-top:5px}
 .pbar>div{height:100%;background:var(--green)}
 .ep-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);font-size:13.5px}
@@ -128,7 +127,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .next-row:hover{border-color:var(--acc)}
 .next-row img{width:42px;height:63px;object-fit:cover;border-radius:6px;background:var(--bg3)}
 .next-row .when{margin-left:auto;text-align:right;font-size:12.5px;color:var(--acc);font-weight:700;white-space:nowrap}
-.placing .card .flags,.placing .card .watched-btn{pointer-events:none}
+.placing .card .flags{pointer-events:none}
 .placing .card.here{border-color:var(--green);box-shadow:0 0 0 2px var(--green)}
 .placing .grid{padding-bottom:110px}
 .place-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--bg2);border-top:2px solid var(--green);padding:10px 16px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:14px}
@@ -299,7 +298,6 @@ function seasonOf(t,media){
 function seasonLabel(e){return !e||!e.season?'':/^\d+$/.test(e.season)?'Temporada '+e.season:/^\d+-\d+$/.test(e.season)?'Temporadas '+e.season:e.season==='Completa'?'Serie completa':e.season;}
 /* Una entrada de la colección = una edición física */
 function entries(){return S.collection.flatMap(m=>m.editions&&m.editions.length?m.editions.map(e=>({m,e})):[{m,e:null}]);}
-function holder(m,e){return m.tv&&e?e:m;} // en películas, «vista» vale para todas sus ediciones
 /* Con varias copias de una película, cada una tiene sus propias listas; con una sola, la lista es de la película */
 function edsOf(m){return (inCollection(m.id,false)||m).editions||[];}
 function copyOf(m,e){return e&&e.id&&(m.tv||edsOf(m).length>1)?e:null;}
@@ -309,15 +307,10 @@ function copyLabel(m,e){ // «Copia 1» para distinguir las que son idénticas
   return same.length>1&&i>=0?'Copia '+(i+1):'';
 }
 function edOf(m,eid){return (m.editions||[]).find(e=>e.id===eid)||null;}
-function isWatched(m,e){
-  const o=holder(m,e);
-  if(o.watched!==undefined&&o.watched!==null)return !!o.watched;
-  if(m.tv&&e&&/^\d+$/.test(e.season||'')){ // temporada con todos sus capítulos marcados en Series
-    const r=inSeries(m.id),meta=r&&(r.seasonsMeta||[]).find(x=>x.n===+e.season);
-    if(meta&&meta.count)return Object.keys(r.eps||{}).filter(k=>k.startsWith(e.season+'x')).length>=meta.count;
-  }
-  return false;
-}
+/* Con nota = vista; sin nota se muestra «–», como en FilmAffinity */
+function isWatched(m){return !!(inCollection(m.id,m.tv)||m).vote;}
+function voteOpts(m){return `<option value="">–</option>${[10,9,8,7,6,5,4,3,2,1].map(n=>`<option ${m.vote===n?'selected':''}>${n}</option>`).join('')}`;}
+function packVote(items){const v=items.map(x=>x.m.vote).filter(Boolean);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1).replace('.0','').replace('.',','):'–';}
 let LI=null; // índice de listas por título (se rehace al guardar)
 let S = load();
 function load(){
@@ -410,16 +403,16 @@ function openModal(html){$('modal-body').innerHTML=html;$('modal-bg').classList.
 function cardHTML(m,opts={}){
   const ed=opts.e!==undefined?opts.e:(m.editions&&m.editions[0]);
   const fmt=ed?esc(ed.format):'';
-  const pic=(opts.e&&opts.e.poster)||m.poster,seen=opts.showWatched&&isWatched(m,ed),loc=((ed||m).loc)||'';
+  const pic=(opts.e&&opts.e.poster)||m.poster,loc=((ed||m).loc)||'';
   const poster=pic?`<img loading="lazy" src="${IMG+pic}" alt="">`:`<div class="noposter">🎬</div>`;
   const a=`${m.id},${!!m.tv},'${ed&&ed.id||''}'`;
-  const watched=opts.showWatched?`<button class="watched-btn" title="Visto/No visto" onclick="event.stopPropagation();toggleWatched(${a})">${seen?'✅':'👁️'}</button>`:'';
+  const watched=opts.showWatched?`<span class="myvote${m.vote?'':' none'}" title="Tu nota">${m.vote||'–'}</span>`:'';
   const place=opts.flags&&placing;
   const sub=opts.e?[m.tv?seasonLabel(ed):'',ed.pid?'📦 '+ed.pname:ed.type&&ed.type!=='Estándar'?ed.type:'',copyLabel(m,ed)].filter(Boolean).join(' · '):'';
   return `<div class="card${place&&loc===placing?' here':''}" onclick="${place?`placeTap(this,${a})`:`${m.tv?'openFichaTV':'openFicha'}(${m.id})`}">
     <div class="ribbons">
       ${m.tmdbRating?`<span class="pill rate">★ ${m.tmdbRating}</span>`:'<span></span>'}
-      ${fmt?`<span class="pill fmt">${fmt}</span>`:(opts.showWatched?`<span class="pill ${seen?'seen':'unseen'}">${seen?'Vista':'Sin ver'}</span>`:'')}
+      ${fmt?`<span class="pill fmt">${fmt}</span>`:''}
     </div>
     <div style="position:relative">${poster}${watched}</div>
     <div class="cinfo">
@@ -544,7 +537,6 @@ function groupPacks(arr,only){
   return out;
 }
 function boxes(){return groupPacks(entries());}
-function packSeen(items){return items.filter(x=>isWatched(x.m,x.e)).length;}
 function packCardHTML(x,opts={}){
   const {m,e,pack}=x,f=pack.items[0],n=pack.items.length,here=placing&&e.loc===placing&&opts.flags;
   return `<div class="card${here?' here':''}" onclick="${placing&&opts.flags?`placeTap(this,${f.m.id},false,'${f.e.id}')`:`openPackView('${pack.pid}')`}">
@@ -552,7 +544,7 @@ function packCardHTML(x,opts={}){
     ${m.poster?`<img loading="lazy" src="${IMG+m.poster}" alt="">`:'<div class="noposter">📦</div>'}
     <div class="cinfo"><div class="ctitle">${esc(m.title)}</div>
       <div class="cmeta" style="color:var(--acc);font-weight:700">📦 ${n} película${n===1?'':'s'}</div>
-      <div class="cmeta">${esc(m.year)} · ${packSeen(pack.items)}/${n} vistas${e.price?' · '+(+e.price).toFixed(2)+' €':''}</div>
+      <div class="cmeta">${esc(m.year)} · Tu nota: ${packVote(pack.items)}${e.price?' · '+(+e.price).toFixed(2)+' €':''}</div>
       ${opts.flags?flagsHTML(f.m,f.e,'loc'):''}</div></div>`;
 }
 function packRowHTML(x){
@@ -563,7 +555,7 @@ function packRowHTML(x){
       <div class="lm" style="color:var(--acc);font-weight:700">📦 ${n} película${n===1?'':'s'} · ${esc(e.format)}${e.price?' · '+(+e.price).toFixed(2)+' €':''}</div>
       <div class="lm">${esc(m.year)}${m.genres.length?' · '+esc(m.genres.slice(0,3).join(', ')):''}</div>
       <div class="lm">${esc(pack.items.slice(0,4).map(i=>i.m.title).join(', '))}${n>4?'…':''}</div></div>
-    <div class="lside"><span>${packSeen(pack.items)}/${n} vistas</span>${flagsHTML(f.m,f.e,'loc')}</div>
+    <div class="lside"><span>Tu nota media <b style="display:block;font-size:16px;color:var(--txt)">${packVote(pack.items)}</b></span>${flagsHTML(f.m,f.e,'loc')}</div>
     <div class="ltags" data-tags="k${pack.pid}">${tagsHTML('k'+pack.pid)}</div></div>`;
 }
 function openPackView(pid){
@@ -576,14 +568,13 @@ function openPackView(pid){
         <div class="ed-sub" style="color:var(--txt2);font-size:13px">${[e.price?(+e.price).toFixed(2)+' €':'',e.store,e.discs>1?e.discs+' discos':'',e.barcode?(/^\d+$/.test(e.barcode)?'EAN ':'Ref. ')+e.barcode:'',e.notes].filter(Boolean).map(esc).join(' · ')}</div>
         <div class="ficha-flags">${flagsHTML(f.m,f.e,'loc')}</div></div></div>
     <div class="actions"><button class="btn2" onclick="editPack('${pid}')">✎ Editar pack</button><button class="btn-danger" onclick="deletePack('${pid}')">Eliminar pack</button></div>
-    <h3>Películas · ${packSeen(pack.items)}/${n} vistas</h3>
+    <h3>Películas · ${n}</h3>
     <div class="miss pf"><div class="mt" style="cursor:default"><b>Todo el pack</b></div><div class="ltags" data-tags="K${pid}">${tagsHTML('K'+pid)}</div></div>
-    ${pack.items.map(({m,e})=>{const s=isWatched(m,e);return `<div class="miss pf">${m.poster?`<img loading="lazy" src="${IMGP+m.poster}" alt="">`:'<span class="np">🎬</span>'}
+    ${pack.items.map(({m,e})=>{return `<div class="miss pf">${m.poster?`<img loading="lazy" src="${IMGP+m.poster}" alt="">`:'<span class="np">🎬</span>'}
       <div class="mt" onclick="openFicha(${m.id})"><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}</div></div>
-      <div class="ma"><select aria-label="Tu nota" title="Tu nota" onchange="setVote(${m.id},false,this.value)"><option value="">Nota</option>${[10,9,8,7,6,5,4,3,2,1].map(n=>`<option ${m.vote===n?'selected':''}>${n}</option>`).join('')}</select><button class="flag ${s?'on':''}" style="width:auto" role="checkbox" aria-checked="${s}" onclick="packSeenTap('${pid}',${m.id})"><span class="bx">${s?'✓':''}</span><span>Vista</span></button></div>
+      <div class="ma"><select aria-label="Tu nota" title="Tu nota" onchange="setVote(${m.id},false,this.value)">${voteOpts(m)}</select></div>
       <div class="ltags" data-tags="x${m.id}_${e.id}">${tagsHTML('x'+m.id+'_'+e.id)}</div></div>`;}).join('')}`);
 }
-function packSeenTap(pid,id){const t=$('modal-bg').scrollTop;markSeen(inCollection(id,false),null);save();openPackView(pid);$('modal-bg').scrollTop=t;}
 function deletePack(pid){
   const it=packEntries(pid);if(!it.length||!confirm('¿Eliminar el pack «'+(it[0].e.pname||'')+'» con sus '+it.length+' películas? Las que tengas también en otra edición se conservan.'))return;
   dropPack(pid,()=>true);save();closeModal();showTab('coleccion');
@@ -792,7 +783,7 @@ function rowHTML(m,e){
   const c=creds[(m.tv?'t':'m')+m.id],P=(l,t,n)=>l.slice(0,n).map(p=>`<button class="plink" style="${t==='a'?'color:var(--txt2)':''}" onclick="openPerson('${t}',${p[0]})">${esc(p[1])}</button>`).join(', ')+(l.length>n?'…':'');
   const pic=(e&&e.poster)||m.poster,open=`${m.tv?'openFichaTV':'openFicha'}(${m.id})`,ed=mine&&e;
   const sub=[m.tv?seasonLabel(e):'',ed&&ed.format,ed&&ed.pid?'📦 '+ed.pname:ed&&ed.type&&ed.type!=='Estándar'?ed.type:'',ed?copyLabel(m,ed):'',ed&&ed.price?(+ed.price).toFixed(2)+' €':''].filter(Boolean).join(' · ');
-  const loc=((e||m).loc)||'',a=`${m.id},${!!m.tv},'${e&&e.id||''}'`,seen=mine&&isWatched(m,e);
+  const loc=((e||m).loc)||'',a=`${m.id},${!!m.tv},'${e&&e.id||''}'`;
   return `<div class="lrow${placing&&loc===placing?' here':''}" data-row="${k}" ${placing&&mine?`onclick="placeTap(this,${a})"`:''}>
     ${pic?`<img class="lp" loading="lazy" src="${IMGP+pic}" alt="" onclick="${open}">`:`<span class="lp" onclick="${open}">🎬</span>`}
     <div><button class="lt" onclick="${open}">${esc(m.title)}</button>
@@ -801,8 +792,7 @@ function rowHTML(m,e){
       ${m.tmdbRating?`<div class="lm"><span class="ln8">${String(m.tmdbRating).replace('.',',')}</span> <span style="font-size:12px">TMDB</span></div>`:''}
       ${c&&c.d.length?`<div class="lm">${m.tv?c.d.slice(0,2).map(p=>esc(p[1])).join(', '):P(c.d,'d',2)}</div>`:''}
       ${c&&c.a.length?`<div class="lm">${P(c.a,'a',3)}</div>`:''}</div>
-    ${mine?`<div class="lside"><label style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">Tu nota <select onchange="setVote(${m.id},${!!m.tv},this.value)"><option value="">—</option>${[10,9,8,7,6,5,4,3,2,1].map(n=>`<option ${mine.vote===n?'selected':''}>${n}</option>`).join('')}</select></label>
-      <button class="flag ${seen?'on':''}" style="width:auto" role="checkbox" aria-checked="${seen}" onclick="rowSeen('${k}')"><span class="bx">${seen?'✓':''}</span><span>Vista</span></button>
+    ${mine?`<div class="lside"><label style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">Tu nota <select onchange="setVote(${m.id},${!!m.tv},this.value)">${voteOpts(mine)}</select></label>
       ${flagsHTML(m,e,'loc')}</div>`:'<div class="lside" style="border-style:dashed">No está en tu colección</div>'}
     <div class="ltags">${tagsHTML(k,m,e)}</div>
   </div>`;
@@ -827,11 +817,7 @@ function rowCreate(k){
   save();document.querySelectorAll('.lrow').forEach(el=>{const x=rowGet(el.dataset.row);if(x)el.querySelector('.ltags').innerHTML=tagsHTML(el.dataset.row,x.m,x.e);});
   refreshTags();
 }
-function rowSeen(k){
-  const r=rowGet(k);if(!r)return;
-  const top=window.scrollY;toggleWatched(r.m.id,!!r.m.tv,r.e&&r.e.id||'');window.scrollTo(0,top);
-}
-function setVote(id,tv,v){const m=inCollection(id,tv);if(!m)return;m.vote=v?+v:null;save();refreshRows(m);}
+function setVote(id,tv,v){const m=inCollection(id,tv);if(!m)return;m.vote=v?+v:null;save();refreshRows(m);refreshTags();const c=$('st-vote');if(c)c.textContent=S.collection.filter(isWatched).length;}
 function dayLabel(t){return t>1e11?new Date(t).toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'}):'';}
 function rowsHTML(arr,sort,get){
   let last=null;rowRefs.clear();
@@ -1006,9 +992,9 @@ function filterControls(prefix,f,showFormat){
       ${FORMATOS.map(x=>`<option ${f.format===x?'selected':''}>${x}</option>`).join('')}
     </select>
     <select onchange="${prefix}F('watched',this.value)">
-      <option value="">Vistas y sin ver</option>
-      <option value="1" ${f.watched==='1'?'selected':''}>Vistas</option>
-      <option value="0" ${f.watched==='0'?'selected':''}>Sin ver</option>
+      <option value="">Con y sin nota</option>
+      <option value="1" ${f.watched==='1'?'selected':''}>Con nota</option>
+      <option value="0" ${f.watched==='0'?'selected':''}>Sin nota</option>
     </select>
     <select onchange="${prefix}F('list',this.value)">
       <option value="">Lista: todas</option>
@@ -1044,7 +1030,7 @@ function applyFilters(arr,f){
     (!f.extra||matchExtra(m,f.extra)) &&
     (!f.genre||(m.genres||[]).includes(f.genre)) &&
     (!f.format||(!!e&&e.format===f.format)) &&
-    (!f.watched||isWatched(m,e)===(f.watched==='1')) &&
+    (!f.watched||isWatched(m)===(f.watched==='1')) &&
     (!f.list||(f.list==='__sin'?!listsOf(m,e).length:listsOf(m,e).some(l=>l.id===f.list))) &&
     (!f.loc||(f.loc==='__sin'?!loc:loc===f.loc));
   });
@@ -1092,7 +1078,6 @@ function renderColeccion(){
   const all=entries(),F=colFilters,shown=colShown(all);
   const arr=sortMovies(shown,F.sort,F.dir);
   const totalGasto=all.reduce((s,{e})=>s+(e&&+e.price||0),0);
-  const cuenta=fn=>new Set(all.filter(fn).map(({m,e})=>holder(m,e))).size;
   const gx=($('tab-coleccion').querySelector('.gchips')||{}).scrollLeft||0;
   el.innerHTML=`
     <div class="toolbar"><h2 style="margin:0;flex:1">Mi colección</h2>
@@ -1103,7 +1088,7 @@ function renderColeccion(){
     <div class="statbar">
       <span><b>${boxes().length}</b> ediciones</span>
       <span><b>${S.collection.length}</b> títulos</span>
-      <span><b>${cuenta(({m,e})=>isWatched(m,e))}</b> vistas</span>
+      <span><b id="st-vote">${S.collection.filter(isWatched).length}</b> con nota</span>
       <span>Valor: <b>${totalGasto.toFixed(2)} €</b></span>
     </div>
     ${(n=>n&&!placing?`<div class="note" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 180px">🔎 ${n===1?'Hay 1 posible duplicado':'Hay '+n+' posibles duplicados'} en tu colección.</span><button class="btn2 btn-sm" onclick="openDupes()">Revisar</button></div>`:'')(dupes().length)}
@@ -1134,17 +1119,6 @@ function gridHTML(arr,sort,card){
   const secs=new Map();arr.forEach(x=>{const g=((x.m||x).genres||[])[0]||'Sin género';if(!secs.has(g))secs.set(g,[]);secs.get(g).push(x);});
   return [...secs].map(([g,l])=>`<h3 class="gsec">${esc(g)} · ${l.length}</h3><div class="grid">${l.map(card).join('')}</div>`).join('');
 }
-function toggleWatched(id,tv,eid){
-  const m=inCollection(id,tv)||inWishlist(id,tv);if(!m)return;
-  markSeen(m,edOf(m,eid));
-  save();if(currentTab!=='buscar')showTab(currentTab);
-}
-function markSeen(m,e){
-  const o=holder(m,e);
-  o.watched=!isWatched(m,e);
-  if(o.watched){const l=S.lists.find(x=>x.id==='pend')||S.lists.find(x=>listNorm(x.name)==='pendientedever');const c=m.tv?e:null;if(l&&listsOf(m,c).includes(l))setInList(l,m,c,false);}
-}
-
 /* ============ WISHLIST ============ */
 let wishFilters={text:'',genre:'',format:'',watched:'',sort:'dateAdded',dir:-1};
 function wishF(k,v){if(k==='dir')wishFilters.dir*=-1;else wishFilters[k]=v;if(k==='text')keepFocus('wish-text',renderWishlist);else renderWishlist();}
@@ -1346,6 +1320,7 @@ async function openFicha(id){
       <div class="sub">${esc(d.original_title!==d.title?d.original_title+' · ':'')}${base.year}${d.runtime?` · ${d.runtime} min`:''}${base.country?` · ${esc(base.country)}`:''}</div>
       <div>${base.genres.map(g=>`<span class="tag">${esc(g)}</span>`).join('')}</div>
       <div class="ratings" id="ratings-row">
+        ${local?`<label class="rating-box"><select class="v" aria-label="Tu nota" onchange="setVote(${id},false,this.value)">${voteOpts(local)}</select><div class="l">Tu nota</div></label>`:''}
         ${d.vote_average?`<div class="rating-box"><div class="v">${d.vote_average.toFixed(1)}</div><div class="l">TMDB</div></div>`:''}
         <div class="rating-box" id="r-imdb" style="display:none"><div class="v"></div><div class="l">IMDb</div></div>
         <div class="rating-box" id="r-meta" style="display:none"><div class="v"></div><div class="l">Metacritic</div></div>
@@ -1366,7 +1341,6 @@ async function openFicha(id){
         ${wish?`<button class="btn2" onclick="removeFromWishlist(${id})">❤️ En deseos · quitar</button>`
           :(local?'':`<button class="btn2" onclick='addToWishlist(${JSON.stringify(base).replace(/'/g,"&#39;")})'>❤️ Deseos</button>`)}
         <button class="btn2" onclick='openListsFor(${JSON.stringify(base).replace(/'/g,"&#39;")})'>📁 Listas</button>
-        ${local?`<button class="btn2" onclick="toggleWatched(${id});openFicha(${id})">${local.watched?'✅ Vista':'👁️ Marcar vista'}</button>`:''}
       </div>
     </div>
   </div>
@@ -1980,6 +1954,7 @@ async function openFichaTV(id){
       <div class="sub">${esc(d.original_name!==d.name?d.original_name+' · ':'')}${yearRange} · ${tvStatus(d.status)} · ${d.number_of_seasons} temporada${d.number_of_seasons!==1?'s':''}, ${d.number_of_episodes} capítulos${base.country?' · '+esc(base.country):''}</div>
       <div>${base.genres.map(g=>`<span class="tag">${esc(g)}</span>`).join('')}</div>
       <div class="ratings" id="ratings-row">
+        ${local?`<label class="rating-box"><select class="v" aria-label="Tu nota" onchange="setVote(${id},true,this.value)">${voteOpts(local)}</select><div class="l">Tu nota</div></label>`:''}
         ${d.vote_average?`<div class="rating-box"><div class="v">${d.vote_average.toFixed(1)}</div><div class="l">TMDB</div></div>`:''}
         <div class="rating-box" id="r-imdb" style="display:none"><div class="v"></div><div class="l">IMDb</div></div>
         <div class="rating-box" id="r-rt" style="display:none"><div class="v"></div><div class="l">R.Tomatoes</div></div>
@@ -2207,7 +2182,7 @@ function renderStats(){
   const el=$('tab-stats');
   if(!S.collection.length){el.innerHTML='<h2>Estadísticas</h2><div class="empty"><div class="big">📊</div>Añade películas a tu colección para ver aquí tus estadísticas.</div>';return;}
   const all=boxes(),tit=S.collection,pel=tit.filter(m=>!m.tv),mins=pel.reduce((s,m)=>s+((credOf(m)||{}).r||0),0);
-  const seen=pel.filter(m=>isWatched(m,null)).length,valor=all.reduce((s,{e})=>s+(e&&+e.price||0),0);
+  const seen=pel.filter(m=>isWatched(m)).length,valor=all.reduce((s,{e})=>s+(e&&+e.price||0),0);
   const notas=pel.filter(m=>m.tmdbRating);
   const cuenta=(l,f)=>{const c={};l.forEach(x=>[].concat(f(x)).filter(Boolean).forEach(k=>c[k]=(c[k]||0)+1));return Object.entries(c).sort((a,b)=>b[1]-a[1]);};
   const bars=(rows,fn,lab=x=>x)=>{const mx=Math.max(1,...rows.map(r=>r[1]));return rows.map(([k,n])=>`<button class="bar-row" onclick="${fn(k)}"><span>${esc(lab(k))}</span><span class="tr"><i style="width:${n/mx*100}%"></i></span><b>${n}</b></button>`).join('')||'<p style="color:var(--txt2);font-size:13px">Sin datos todavía.</p>';};
@@ -2220,7 +2195,7 @@ function renderStats(){
     ${credFail.size?`<div class="note">No se pudieron analizar ${credFail.size} títulos. <button class="btn2 btn-sm" onclick="credFail.clear();loadCredits();renderStats()">Reintentar</button></div>`:''}
     <div class="kpis">
       <div class="kpi"><b>${tit.length}</b>títulos</div><div class="kpi"><b>${all.length}</b>ediciones</div>
-      <div class="kpi"><b>${pel.length?Math.round(seen/pel.length*100):0}%</b>películas vistas</div>
+      <div class="kpi"><b>${pel.length?Math.round(seen/pel.length*100):0}%</b>películas con nota</div>
       ${mins?`<div class="kpi"><b>${Math.round(mins/60)} h</b>de cine</div>`:''}
       ${notas.length?`<div class="kpi"><b>${(notas.reduce((s,m)=>s+m.tmdbRating,0)/notas.length).toFixed(1)}</b>nota media</div>`:''}
       ${valor?`<div class="kpi"><b>${valor.toFixed(0)} €</b>gastados</div>`:''}
@@ -2398,7 +2373,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (e)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (f)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
