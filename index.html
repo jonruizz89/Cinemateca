@@ -170,6 +170,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .ltag.more{border-style:solid;color:var(--blue)}
 .miss.pf{flex-wrap:wrap}.miss.pf .ltags{flex:1 1 100%}.miss.pf img+.mt~.ltags{padding-left:50px}
 .miss.pf select{padding:4px 6px;font-size:13px}
+.lrow{content-visibility:auto;contain-intrinsic-size:auto 230px}
 .placing .lrow{cursor:pointer}.placing .lrow *{pointer-events:none}.placing .lrow.here{box-shadow:inset 0 0 0 2px var(--green)}
 .placing .lrows{padding-bottom:110px}
 .flag.pick{padding:11px 12px;font-size:14.5px;margin-bottom:6px}
@@ -1071,12 +1072,15 @@ async function loadSeasonPosters(){
   await pool(need.map(m=>m.id),async id=>{const d=await tmdb('/tv/'+id),m=inCollection(id,true);if(m&&setSeasonPosters(m,d.seasons))ch=true;},4);
   if(ch){save();if(currentTab==='coleccion'&&!placing&&!$('modal-bg').classList.contains('open')&&document.activeElement.tagName!=='INPUT')renderColeccion();}
 }
+/* Al escribir en un buscador se espera a que pares un momento, para no frenar el teclado */
+let typeTimer=null;
+function typing(fn){const tab=currentTab;clearTimeout(typeTimer);typeTimer=setTimeout(()=>{if(currentTab===tab)fn();},220);}
 function keepFocus(id,render){
   const pos=$(id)&&$(id).selectionStart;
   render();
   const i=$(id);if(i){i.focus();try{i.setSelectionRange(pos,pos);}catch(e){}}
 }
-function colF(k,v){if(k==='dir')colFilters.dir*=-1;else colFilters[k]=v;if(k==='text')keepFocus('col-text',renderColeccion);else renderColeccion();}
+function colF(k,v){if(k==='dir')colFilters.dir*=-1;else colFilters[k]=v;if(k==='text')typing(renderColResults);else renderColeccion();}
 function colShown(all){
   const F=colFilters,suelto=F.genre||F.watched||F.list||F.extra; // con esos filtros interesan las películas, no la caja
   const found=applyFilters(all,F);
@@ -1089,7 +1093,16 @@ function colCountHTML(shown){
   return `<div class="colres"><span role="status"><b>${n}</b> resultado${n===1?'':'s'}${n&&t!==n?` · ${t} título${t===1?'':'s'}`:''}</span><button class="btn2 btn-sm" onclick="clearCol()">✕ Quitar filtros</button></div>`;
 }
 function clearCol(){colFilters={...colFilters,text:'',genre:'',format:'',type:'',watched:'',loc:'',list:'',extra:null};renderColeccion();}
+function colListHTML(arr){return `${arr.length?gridHTML(arr,colFilters.sort,x=>x.pack?packCardHTML(x,{flags:true}):cardHTML(x.m,{e:x.e,showWatched:true,flags:true}))
+      :`<div class="empty"><div class="big">📀</div>${S.collection.length?'Ninguna película coincide con los filtros.':'Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.'}</div>`}`;}
+function renderColResults(){ // solo los resultados: la casilla de búsqueda no se toca
+  const out=$('col-out');if(!out)return renderColeccion();
+  const shown=colShown(entries());
+  $('col-res').innerHTML=colCountHTML(shown);
+  out.innerHTML=colListHTML(sortMovies(shown,colFilters.sort,colFilters.dir));
+}
 function renderColeccion(){
+  clearTimeout(typeTimer);
   const el=$('tab-coleccion');
   el.classList.toggle('placing',!!placing);
   const all=entries(),F=colFilters,shown=colShown(all);
@@ -1114,8 +1127,7 @@ function renderColeccion(){
     ${genreChips(all)}
     ${colFilters.extra?`<div class="chips"><button class="chip on" onclick="colF('extra',null)">${esc(colFilters.extra.label)} · ${new Set(arr.map(x=>x.m)).size} ✕</button></div>`:''}
     <div id="col-res">${colCountHTML(shown)}</div>
-    ${arr.length?gridHTML(arr,colFilters.sort,x=>x.pack?packCardHTML(x,{flags:true}):cardHTML(x.m,{e:x.e,showWatched:true,flags:true}))
-      :`<div class="empty"><div class="big">📀</div>${S.collection.length?'Ninguna película coincide con los filtros.':'Tu colección está vacía.<br>Busca una película o escanea el código de barras de una edición.'}</div>`}`;
+    <div id="col-out">${colListHTML(arr)}</div>`;
   const gc=el.querySelector('.gchips');if(gc)gc.scrollLeft=gx; // no perder el sitio en las categorías
   loadSeasonPosters();loadCredits();
 }
@@ -1138,7 +1150,7 @@ function gridHTML(arr,sort,card){
 }
 /* ============ WISHLIST ============ */
 let wishFilters={text:'',genre:'',format:'',watched:'',sort:'dateAdded',dir:-1};
-function wishF(k,v){if(k==='dir')wishFilters.dir*=-1;else wishFilters[k]=v;if(k==='text')keepFocus('wish-text',renderWishlist);else renderWishlist();}
+function wishF(k,v){if(k==='dir')wishFilters.dir*=-1;else wishFilters[k]=v;if(k==='text')typing(()=>keepFocusIf('wish-text',renderWishlist));else renderWishlist();}
 function renderWishlist(){
   const el=$('tab-wishlist');
   const arr=sortMovies(applyFilters(S.wishlist,wishFilters),wishFilters.sort,wishFilters.dir);
@@ -2194,7 +2206,7 @@ function progress(t,id,f){
 }
 const NOMBRE={d:'Director',a:'Actor/actriz',s:'Saga'};
 let rk={t:'d',sort:'n',text:'',all:false};
-function rkSet(k,v){rk[k]=v;if(k==='t'){rk.all=false;rk.text='';if(v==='a')rk.sort='n';}if(k==='text'){keepFocus('rk-text',renderRank);}else renderRank();}
+function rkSet(k,v){rk[k]=v;if(k==='t'){rk.all=false;rk.text='';if(v==='a')rk.sort='n';}if(k==='text')typing(()=>keepFocusIf('rk-text',renderRank));else renderRank();}
 function renderStats(){
   const el=$('tab-stats');
   if(!S.collection.length){el.innerHTML='<h2>Estadísticas</h2><div class="empty"><div class="big">📊</div>Añade películas a tu colección para ver aquí tus estadísticas.</div>';return;}
@@ -2390,7 +2402,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (g)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (h)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
