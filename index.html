@@ -165,7 +165,10 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .ltags{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ltag{display:inline-flex;align-items:center;gap:6px;min-height:32px;background:none;border:1px dashed var(--border);color:var(--txt2);border-radius:16px;padding:4px 12px;font-size:13px}
 .ltag.on{border:1px solid var(--acc);background:rgba(224,168,46,.16);color:var(--txt);font-weight:700}
+.ltag.part{border:1px solid var(--acc);color:var(--txt)}
 .ltag.more{border-style:solid;color:var(--blue)}
+.miss.pf{flex-wrap:wrap}.miss.pf .ltags{flex:1 1 100%}.miss.pf img+.mt~.ltags{padding-left:50px}
+.miss.pf select{padding:4px 6px;font-size:13px}
 .placing .lrow{cursor:pointer}.placing .lrow *{pointer-events:none}.placing .lrow.here{box-shadow:inset 0 0 0 2px var(--green)}
 .placing .lrows{padding-bottom:110px}
 .flag.pick{padding:11px 12px;font-size:14.5px;margin-bottom:6px}
@@ -189,6 +192,7 @@ h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
   .ltags{grid-column:1/-1}
   .miss{flex-wrap:wrap}
   .miss .mt{flex:1 1 140px}
+  .miss.pf img+.mt~.ltags{padding-left:0}
   .miss .ma:has(button){flex:1 1 100%;justify-content:flex-start;padding-left:50px}
   .grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
   #tab-coleccion .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -545,7 +549,7 @@ function packRowHTML(x){
       <div class="lm">${esc(m.year)}${m.genres.length?' · '+esc(m.genres.slice(0,3).join(', ')):''}</div>
       <div class="lm">${esc(pack.items.slice(0,4).map(i=>i.m.title).join(', '))}${n>4?'…':''}</div></div>
     <div class="lside"><span>${packSeen(pack.items)}/${n} vistas</span>${flagsHTML(f.m,f.e,'loc')}</div>
-    <div class="ltags"><button class="ltag more" onclick="${open}">Ver las películas</button></div></div>`;
+    <div class="ltags" data-tags="k${pack.pid}">${tagsHTML('k'+pack.pid)}</div></div>`;
 }
 function openPackView(pid){
   const x=groupPacks(packEntries(pid))[0];if(!x){closeModal();return;}
@@ -558,12 +562,13 @@ function openPackView(pid){
         <div class="ficha-flags">${flagsHTML(f.m,f.e,'loc')}</div></div></div>
     <div class="actions"><button class="btn2" onclick="editPack('${pid}')">✎ Editar pack</button><button class="btn-danger" onclick="deletePack('${pid}')">Eliminar pack</button></div>
     <h3>Películas · ${packSeen(pack.items)}/${n} vistas</h3>
-    ${pack.items.map(({m,e})=>{const s=isWatched(m,e),ls=listsOf(m,null);return `<div class="miss">${m.poster?`<img loading="lazy" src="${IMGP+m.poster}" alt="">`:'<span class="np">🎬</span>'}
-      <div class="mt" onclick="openFicha(${m.id})"><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}${ls.length?' · 📁 '+esc(ls.map(l=>l.name).join(', ')):''}</div></div>
-      <div class="ma"><button class="flag ${s?'on':''}" style="width:auto" role="checkbox" aria-checked="${s}" onclick="packSeenTap('${pid}',${m.id})"><span class="bx">${s?'✓':''}</span><span>Vista</span></button><button class="btn2 btn-sm" onclick="packLists('${pid}',${m.id})">📁</button></div></div>`;}).join('')}`);
+    <div class="miss pf"><div class="mt" style="cursor:default"><b>Todo el pack</b></div><div class="ltags" data-tags="K${pid}">${tagsHTML('K'+pid)}</div></div>
+    ${pack.items.map(({m,e})=>{const s=isWatched(m,e);return `<div class="miss pf">${m.poster?`<img loading="lazy" src="${IMGP+m.poster}" alt="">`:'<span class="np">🎬</span>'}
+      <div class="mt" onclick="openFicha(${m.id})"><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}</div></div>
+      <div class="ma"><select aria-label="Tu nota" title="Tu nota" onchange="setVote(${m.id},false,this.value)"><option value="">Nota</option>${[10,9,8,7,6,5,4,3,2,1].map(n=>`<option ${m.vote===n?'selected':''}>${n}</option>`).join('')}</select><button class="flag ${s?'on':''}" style="width:auto" role="checkbox" aria-checked="${s}" onclick="packSeenTap('${pid}',${m.id})"><span class="bx">${s?'✓':''}</span><span>Vista</span></button></div>
+      <div class="ltags" data-tags="x${m.id}">${tagsHTML('x'+m.id)}</div></div>`;}).join('')}`);
 }
 function packSeenTap(pid,id){const t=$('modal-bg').scrollTop;markSeen(inCollection(id,false),null);save();openPackView(pid);$('modal-bg').scrollTop=t;}
-function packLists(pid,id){pick={m:inCollection(id,false),e:null,back:()=>openPackView(pid)};renderPick();}
 function deletePack(pid){
   const it=packEntries(pid);if(!it.length||!confirm('¿Eliminar el pack «'+(it[0].e.pname||'')+'» con sus '+it.length+' películas? Las que tengas también en otra edición se conservan.'))return;
   dropPack(pid,()=>true);save();closeModal();showTab('coleccion');
@@ -748,14 +753,23 @@ function rowGet(k){ // tras sincronizar, los objetos pueden ser otros
   const m=inCollection(r.m.id,r.m.tv);
   return m?{m,e:r.e&&(edOf(m,r.e.id)||r.e)}:r;
 }
+/* A qué afecta un botón de lista: una fila, una película de un pack (x+id) o un pack entero (k o K + pid) */
+function tagItems(k){
+  if(/^k/i.test(k))return packEntries(k.slice(1)).map(({m})=>({m,e:null}));
+  if(k[0]==='x'){const m=inCollection(+k.slice(1),false);return m?[{m,e:null}]:[];}
+  const r=rowGet(k);return r?[r]:[];
+}
 function tagsHTML(k,m,e){
-  const inn=listsOf(m,e),open=rowOpen.has(k),rec=recentLists.map(id=>S.lists.find(l=>l.id===id)).filter(Boolean);
+  const its=m?[{m,e}]:tagItems(k),N=its.length,cnt=l=>its.filter(x=>listsOf(x.m,x.e).includes(l)).length;
+  const inn=S.lists.filter(cnt),open=rowOpen.has(k),rec=recentLists.map(id=>S.lists.find(l=>l.id===id)).filter(Boolean);
   const quick=new Set([...inn,...[...rec,...S.lists.filter(l=>!rec.includes(l))].slice(0,3)]);
   const show=open?S.lists:S.lists.filter(l=>quick.has(l)),rest=S.lists.length-show.length;
-  return show.map(l=>{const on=inn.includes(l);return `<button class="ltag ${on?'on':''}" role="checkbox" aria-checked="${on}" onclick="rowToggle('${k}','${esc(l.id)}')">${on?'✓':'＋'} ${esc(l.name)}</button>`;}).join('')
+  return show.map(l=>{const c=cnt(l),on=N>0&&c===N,part=c>0&&!on;return `<button class="ltag ${on?'on':part?'part':''}" role="checkbox" aria-checked="${part?'mixed':on}" onclick="rowToggle('${k}','${esc(l.id)}')">${on?'✓':'＋'} ${esc(l.name)}${part?` · ${c}/${N}`:''}</button>`;}).join('')
     +(open?`<input type="text" id="nl-${k}" maxlength="60" placeholder="Nueva lista…" style="width:130px;padding:5px 10px;border-radius:16px" onkeydown="if(event.key==='Enter')rowCreate('${k}')"><button class="ltag more" onclick="rowCreate('${k}')">Crear</button><button class="ltag more" onclick="rowMore('${k}')">Menos</button>`
-      :`<button class="ltag more" onclick="rowMore('${k}')" title="Ver todas las listas o crear una">📁 ${rest>0?rest+' más…':'Nueva…'}</button>`);
+      :`<button class="ltag more" onclick="rowMore('${k}')" title="Ver todas las listas o crear una">📁 ${rest>0?rest+' más…':'Nueva…'}</button>`)
+    +(k[0]==='k'?`<button class="ltag more" onclick="openPackView('${k.slice(1)}')">Ver las películas</button>`:'');
 }
+function refreshTags(){document.querySelectorAll('.ltags[data-tags]').forEach(el=>{el.innerHTML=tagsHTML(el.dataset.tags);});}
 function rowHTML(m,e){
   const k=rowKey(m,e),mine=inCollection(m.id,m.tv);rowRefs.set(k,{m,e});
   const c=creds[(m.tv?'t':'m')+m.id],P=(l,t,n)=>l.slice(0,n).map(p=>`<button class="plink" style="${t==='a'?'color:var(--txt2)':''}" onclick="openPerson('${t}',${p[0]})">${esc(p[1])}</button>`).join(', ')+(l.length>n?'…':'');
@@ -782,16 +796,19 @@ function refreshRows(m){ // en películas, las listas y la nota valen para todas
 }
 function useList(id){recentLists=[id,...recentLists.filter(x=>x!==id)].slice(0,8);try{localStorage.setItem('cinemateca_recent',JSON.stringify(recentLists));}catch(e){}}
 function rowToggle(k,lid){
-  const r=rowGet(k),l=S.lists.find(x=>x.id===lid);if(!r||!l)return;
-  setInList(l,r.m,r.e,!listsOf(r.m,r.e).includes(l));
-  save();refreshRows(r.m); // la fila no desaparece aunque haya un filtro, para poder deshacer
+  const its=tagItems(k),l=S.lists.find(x=>x.id===lid);if(!its.length||!l)return;
+  const on=!its.every(x=>listsOf(x.m,x.e).includes(l)); // si faltaba alguna, se completan todas
+  its.forEach(x=>{if(listsOf(x.m,x.e).includes(l)!==on)setInList(l,x.m,x.e,on);});
+  save();its.forEach(x=>refreshRows(x.m));refreshTags();
+  if(its.length>1)toast(on?'Todo el pack está en «'+l.name+'»':'Pack quitado de «'+l.name+'»'); // la fila no desaparece aunque haya un filtro, para poder deshacer
 }
-function rowMore(k){const r=rowGet(k);if(!r)return;if(!rowOpen.delete(k))rowOpen.add(k);refreshRows(r.m);}
+function rowMore(k){const its=tagItems(k);if(!its.length)return;if(!rowOpen.delete(k))rowOpen.add(k);if(rowRefs.has(k))refreshRows(its[0].m);else refreshTags();}
 function rowCreate(k){
-  const r=rowGet(k),i=$('nl-'+k);if(!r||!i)return;
+  const its=tagItems(k),i=$('nl-'+k);if(!its.length||!i)return;
   const l=makeList(i.value);if(!l)return;
-  setInList(l,r.m,r.e,true);useList(l.id);rowOpen.delete(k);
+  its.forEach(x=>{if(!listsOf(x.m,x.e).includes(l))setInList(l,x.m,x.e,true);});useList(l.id);rowOpen.delete(k);
   save();document.querySelectorAll('.lrow').forEach(el=>{const x=rowGet(el.dataset.row);if(x)el.querySelector('.ltags').innerHTML=tagsHTML(el.dataset.row,x.m,x.e);});
+  refreshTags();
 }
 function rowSeen(k){
   const r=rowGet(k);if(!r)return;
@@ -2342,7 +2359,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (b)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (c)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
