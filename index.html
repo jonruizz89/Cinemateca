@@ -263,6 +263,7 @@ function lkey(o){return (o.tv?'t':'m')+o.id+(o.eid?'_'+o.eid:'');}
 function listItem(m,e,added){
   const o={id:m.id,title:m.title,originalTitle:m.originalTitle||'',year:m.year||'',poster:m.poster||null,tmdbRating:m.tmdbRating||null,genres:m.genres||[],country:m.country||'',dateAdded:added};
   if(m.tv){o.tv=true;if(e&&e.id){o.eid=e.id;o.season=e.season||'';if(e.poster)o.poster=e.poster;}}
+  else if(e&&e.id)o.eid=e.id; // solo si tienes varias copias (ver copyOf)
   return o;
 }
 function listNorm(n){return (n||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');}
@@ -297,6 +298,14 @@ function seasonLabel(e){return !e||!e.season?'':/^\d+$/.test(e.season)?'Temporad
 /* Una entrada de la colección = una edición física */
 function entries(){return S.collection.flatMap(m=>m.editions&&m.editions.length?m.editions.map(e=>({m,e})):[{m,e:null}]);}
 function holder(m,e){return m.tv&&e?e:m;} // en películas, «vista» vale para todas sus ediciones
+/* Con varias copias de una película, cada una tiene sus propias listas; con una sola, la lista es de la película */
+function edsOf(m){return (inCollection(m.id,false)||m).editions||[];}
+function copyOf(m,e){return e&&e.id&&(m.tv||edsOf(m).length>1)?e:null;}
+function copyLabel(m,e){ // «Copia 1» para distinguir las que son idénticas
+  if(m.tv||!e||!e.id||e.pid)return '';
+  const same=edsOf(m).filter(x=>!x.pid&&x.format===e.format&&(x.type||'Estándar')===(e.type||'Estándar')),i=same.findIndex(x=>x.id===e.id);
+  return same.length>1&&i>=0?'Copia '+(i+1):'';
+}
 function edOf(m,eid){return (m.editions||[]).find(e=>e.id===eid)||null;}
 function isWatched(m,e){
   const o=holder(m,e);
@@ -320,6 +329,10 @@ function load(){
 }
 function save(skipSync){
   LI=null;
+  S.lists.forEach(l=>{ // copias que ya no existen
+    const gone=x=>{if(x.tv||!x.eid)return false;const m=inCollection(x.id,false);return !!m&&!edOf(m,x.eid);};
+    if(l.movies.some(gone))l.movies=l.movies.filter(x=>!gone(x));
+  });
   try{
     localStorage.setItem('cinemateca',JSON.stringify(S));
     if(!skipSync)localStorage.setItem('cinemateca_updated',Date.now());
@@ -400,7 +413,7 @@ function cardHTML(m,opts={}){
   const a=`${m.id},${!!m.tv},'${ed&&ed.id||''}'`;
   const watched=opts.showWatched?`<button class="watched-btn" title="Visto/No visto" onclick="event.stopPropagation();toggleWatched(${a})">${seen?'✅':'👁️'}</button>`:'';
   const place=opts.flags&&placing;
-  const sub=opts.e?[m.tv?seasonLabel(ed):'',ed.pid?'📦 '+ed.pname:ed.type&&ed.type!=='Estándar'?ed.type:''].filter(Boolean).join(' · '):'';
+  const sub=opts.e?[m.tv?seasonLabel(ed):'',ed.pid?'📦 '+ed.pname:ed.type&&ed.type!=='Estándar'?ed.type:'',copyLabel(m,ed)].filter(Boolean).join(' · '):'';
   return `<div class="card${place&&loc===placing?' here':''}" onclick="${place?`placeTap(this,${a})`:`${m.tv?'openFichaTV':'openFicha'}(${m.id})`}">
     <div class="ribbons">
       ${m.tmdbRating?`<span class="pill rate">★ ${m.tmdbRating}</span>`:'<span></span>'}
@@ -500,9 +513,9 @@ function mergeDupe(id,tv,ka,kb){ // «a» se queda; «b» es la que no tenía c�
   if(!a.price&&b.price&&!(a.pid&&packEntries(a.pid).some(x=>x.e.price)))a.price=b.price;
   if(!a.store&&b.store&&!a.pid)a.store=b.store;
   m.editions=m.editions.filter(e=>e!==b);
-  if(tv)S.lists.forEach(l=>{ // las listas que apuntaban a la edición borrada
+  S.lists.forEach(l=>{ // las listas que apuntaban a la edición borrada
     const from=lkey({tv,id,eid:kb}),to=lkey({tv,id,eid:ka}),has=l.movies.some(x=>lkey(x)===to);
-    l.movies=l.movies.filter(x=>!(has&&lkey(x)===from));l.movies.forEach(x=>{if(lkey(x)===from){x.eid=ka;x.season=a.season||x.season;}});
+    l.movies=l.movies.filter(x=>!(has&&lkey(x)===from));l.movies.forEach(x=>{if(lkey(x)===from){x.eid=ka;if(tv)x.season=a.season||x.season;}});
   });
   save();toast('Unidas en una sola');const t=$('modal-bg').scrollTop;openDupes();$('modal-bg').scrollTop=t;
 }
@@ -566,7 +579,7 @@ function openPackView(pid){
     ${pack.items.map(({m,e})=>{const s=isWatched(m,e);return `<div class="miss pf">${m.poster?`<img loading="lazy" src="${IMGP+m.poster}" alt="">`:'<span class="np">🎬</span>'}
       <div class="mt" onclick="openFicha(${m.id})"><b>${esc(m.title)}</b><div style="font-size:12.5px;color:var(--txt2)">${esc(m.year||'')}</div></div>
       <div class="ma"><select aria-label="Tu nota" title="Tu nota" onchange="setVote(${m.id},false,this.value)"><option value="">Nota</option>${[10,9,8,7,6,5,4,3,2,1].map(n=>`<option ${m.vote===n?'selected':''}>${n}</option>`).join('')}</select><button class="flag ${s?'on':''}" style="width:auto" role="checkbox" aria-checked="${s}" onclick="packSeenTap('${pid}',${m.id})"><span class="bx">${s?'✓':''}</span><span>Vista</span></button></div>
-      <div class="ltags" data-tags="x${m.id}">${tagsHTML('x'+m.id)}</div></div>`;}).join('')}`);
+      <div class="ltags" data-tags="x${m.id}_${e.id}">${tagsHTML('x'+m.id+'_'+e.id)}</div></div>`;}).join('')}`);
 }
 function packSeenTap(pid,id){const t=$('modal-bg').scrollTop;markSeen(inCollection(id,false),null);save();openPackView(pid);$('modal-bg').scrollTop=t;}
 function deletePack(pid){
@@ -753,10 +766,10 @@ function rowGet(k){ // tras sincronizar, los objetos pueden ser otros
   const m=inCollection(r.m.id,r.m.tv);
   return m?{m,e:r.e&&(edOf(m,r.e.id)||r.e)}:r;
 }
-/* A qué afecta un botón de lista: una fila, una película de un pack (x+id) o un pack entero (k o K + pid) */
+/* A qué afecta un botón de lista: una fila, una película de un pack (x+id_edición) o un pack entero (k o K + pid) */
 function tagItems(k){
-  if(/^k/i.test(k))return packEntries(k.slice(1)).map(({m})=>({m,e:null}));
-  if(k[0]==='x'){const m=inCollection(+k.slice(1),false);return m?[{m,e:null}]:[];}
+  if(/^k/i.test(k))return packEntries(k.slice(1));
+  if(k[0]==='x'){const i=k.indexOf('_'),m=inCollection(+k.slice(1,i),false),e=m&&edOf(m,k.slice(i+1));return e?[{m,e}]:[];}
   const r=rowGet(k);return r?[r]:[];
 }
 function tagsHTML(k,m,e){
@@ -774,7 +787,7 @@ function rowHTML(m,e){
   const k=rowKey(m,e),mine=inCollection(m.id,m.tv);rowRefs.set(k,{m,e});
   const c=creds[(m.tv?'t':'m')+m.id],P=(l,t,n)=>l.slice(0,n).map(p=>`<button class="plink" style="${t==='a'?'color:var(--txt2)':''}" onclick="openPerson('${t}',${p[0]})">${esc(p[1])}</button>`).join(', ')+(l.length>n?'…':'');
   const pic=(e&&e.poster)||m.poster,open=`${m.tv?'openFichaTV':'openFicha'}(${m.id})`,ed=mine&&e;
-  const sub=[m.tv?seasonLabel(e):'',ed&&ed.format,ed&&ed.pid?'📦 '+ed.pname:ed&&ed.type&&ed.type!=='Estándar'?ed.type:'',ed&&ed.price?(+ed.price).toFixed(2)+' €':''].filter(Boolean).join(' · ');
+  const sub=[m.tv?seasonLabel(e):'',ed&&ed.format,ed&&ed.pid?'📦 '+ed.pname:ed&&ed.type&&ed.type!=='Estándar'?ed.type:'',ed?copyLabel(m,ed):'',ed&&ed.price?(+ed.price).toFixed(2)+' €':''].filter(Boolean).join(' · ');
   const loc=((e||m).loc)||'',a=`${m.id},${!!m.tv},'${e&&e.id||''}'`,seen=mine&&isWatched(m,e);
   return `<div class="lrow${placing&&loc===placing?' here':''}" data-row="${k}" ${placing&&mine?`onclick="placeTap(this,${a})"`:''}>
     ${pic?`<img class="lp" loading="lazy" src="${IMGP+pic}" alt="" onclick="${open}">`:`<span class="lp" onclick="${open}">🎬</span>`}
@@ -828,8 +841,8 @@ function rowsHTML(arr,sort,get){
 
 /* Listas a las que pertenece una película o una temporada concreta */
 function listsOf(m,e){
-  if(!LI){LI=new Map();S.lists.forEach(l=>l.movies.forEach(x=>{const k=lkey(x);if(!LI.has(k))LI.set(k,[]);LI.get(k).push(l);}));}
-  const k=(m.tv?'t':'m')+m.id,a=LI.get(k)||[],b=m.tv&&e&&e.id?LI.get(k+'_'+e.id)||[]:[];
+  if(!LI){LI=new Map();const add=(k,l)=>{if(!LI.has(k))LI.set(k,[]);LI.get(k).push(l);};S.lists.forEach(l=>l.movies.forEach(x=>{add(lkey(x),l);if(!x.tv&&x.eid)add('m'+x.id+'_*',l);}));}
+  const k=(m.tv?'t':'m')+m.id,a=LI.get(k)||[],b=LI.get(k+'_'+(e&&e.id?e.id:'*'))||[];
   return S.lists.filter(l=>a.includes(l)||b.includes(l));
 }
 function locations(){return [...new Set(entries().map(({m,e})=>(e||m).loc).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));}
@@ -848,7 +861,7 @@ let pick=null;
 function openLists(id,tv,eid){
   const m=inCollection(id,tv);if(!m)return;
   const back=$('modal-bg').classList.contains('open');
-  pick={m,e:tv?edOf(m,eid):null,back:back?()=>window[fichaFn(tv)](id):null};renderPick();
+  pick={m,e:copyOf(m,edOf(m,eid)),back:back?()=>window[fichaFn(tv)](id):null};renderPick();
 }
 function openListsFor(base){ // desde una ficha, esté o no en la colección
   pick={m:base,e:null,back:()=>window[fichaFn(base.tv)](base.id)};renderPick();
@@ -856,7 +869,7 @@ function openListsFor(base){ // desde una ficha, esté o no en la colección
 function pickIn(l){return listsOf(pick.m,pick.e).includes(l);}
 function renderPick(){
   const top=$('modal-bg').scrollTop;
-  openModal(`<h3 style="margin:0 34px 12px 0">📁 Listas de «${esc(edName(pick.m,pick.e))}»</h3>
+  openModal(`<h3 style="margin:0 34px 12px 0">📁 Listas de «${esc(edName(pick.m,pick.e))}»${!pick.m.tv&&pick.e?' ('+esc([pick.e.format,pick.e.pid?pick.e.pname:copyLabel(pick.m,pick.e)].filter(Boolean).join(' · '))+')':''}</h3>
     ${S.lists.length?S.lists.map((l,i)=>{const on=pickIn(l);return `<button class="flag pick ${on?'on':''}" role="checkbox" aria-checked="${on}" onclick="togglePick(${i})"><span class="bx">${on?'✓':''}</span><span style="flex:1">${esc(l.name)}</span><span style="color:var(--txt2)">${l.movies.length}</span></button>`;}).join(''):'<p style="color:var(--txt2);font-size:13.5px;margin-bottom:10px">Aún no tienes listas: crea la primera aquí.</p>'}
     <div class="toolbar" style="margin:14px 0 6px"><input type="text" id="new-list" maxlength="60" placeholder="Nueva lista…" onkeydown="if(event.key==='Enter')createPick()">
       <button class="btn2" onclick="createPick()">＋ Crear</button></div>
@@ -864,6 +877,16 @@ function renderPick(){
   $('modal-bg').scrollTop=top;
 }
 function setInList(l,m,e,on){
+  if(!m.tv){
+    const mine=x=>!x.tv&&x.id===m.id,c=copyOf(m,e),old=l.movies.filter(mine);
+    l.movies=l.movies.filter(x=>!mine(x));
+    if(!c){if(on)l.movies.push(listItem(m,null,Date.now()));return;}
+    // si estaba la película entera, se reparte entre sus copias para poder cambiar solo esta
+    const was=new Map();old.forEach(x=>(x.eid?[x.eid]:edsOf(m).map(y=>y.id)).forEach(id=>was.set(id,x.dateAdded)));
+    if(on)was.set(c.id,Date.now());else was.delete(c.id);
+    was.forEach((d,id)=>l.movies.push(listItem(m,{id},d)));
+    return;
+  }
   const k=(m.tv?'t':'m')+m.id,ke=m.tv&&e&&e.id?k+'_'+e.id:k;
   // al quitar una temporada, también se quita la serie entera si era eso lo que había
   l.movies=l.movies.filter(x=>lkey(x)!==ke&&(on||lkey(x)!==k));
@@ -1103,7 +1126,7 @@ function toggleWatched(id,tv,eid){
 function markSeen(m,e){
   const o=holder(m,e);
   o.watched=!isWatched(m,e);
-  if(o.watched){const l=S.lists.find(x=>x.id==='pend')||S.lists.find(x=>listNorm(x.name)==='pendientedever');if(l&&listsOf(m,e).includes(l))setInList(l,m,e,false);}
+  if(o.watched){const l=S.lists.find(x=>x.id==='pend')||S.lists.find(x=>listNorm(x.name)==='pendientedever');const c=m.tv?e:null;if(l&&listsOf(m,c).includes(l))setInList(l,m,c,false);}
 }
 
 /* ============ WISHLIST ============ */
@@ -1211,12 +1234,12 @@ function editEdition(id,idx,tv){const m=inCollection(id,tv);if(m&&m.editions[idx
 function editionsHTML(m,tv){
   if(!m||!m.editions)return '';
   const list=sortMovies(m.editions.map(e=>({m,e})),tv?'title':'dateAdded',1);
-  return `${tv?'':`<div class="ficha-flags">${flagsHTML(m,null,'marcas')}</div>`}<h3>Mis ediciones</h3><div class="ed-list">
+  return `${tv||m.editions.length>1?'':`<div class="ficha-flags">${flagsHTML(m,null,'marcas')}</div>`}<h3>Mis ediciones</h3><div class="ed-list">
     ${list.map(({e})=>{const i=m.editions.indexOf(e);return `<div class="ed-item">
       <div style="flex:1 1 220px"><div class="ed-main">${tv&&seasonLabel(e)?esc(seasonLabel(e))+' · ':''}${esc(e.format)} · ${esc(e.type)}</div>
       <div class="ed-sub">${[e.price!=null?(+e.price).toFixed(2)+' €':'',e.store,e.discs>1?e.discs+' discos':'',e.barcode?(/^\d+$/.test(e.barcode)?'EAN ':'Ref. ')+e.barcode:'',e.notes].filter(Boolean).map(esc).join(' · ')}</div>
       ${e.pid?`<button class="plink" style="margin-top:6px;font-size:13.5px" onclick="openPackView('${e.pid}')">📦 Dentro de «${esc(e.pname)}» · ver pack</button>`:!tv&&(e.type==='Pack/Box Set'||PACKY.test(e.notes||''))?`<button class="btn2 btn-sm" style="margin-top:8px" onclick="convertPack(${m.id},'${e.id}')">📦 Elegir las películas del pack</button>`:''}
-      <div class="ficha-flags">${flagsHTML(m,e,tv?'todo':'loc')}</div></div>
+      <div class="ficha-flags">${flagsHTML(m,e,tv||m.editions.length>1?'todo':'loc')}</div></div>
       <div style="display:flex;gap:6px">
         <button class="btn2 btn-sm" onclick="editEdition(${m.id},${i},${!!tv})">✎</button>
         <button class="btn-danger btn-sm" onclick="deleteEdition(${m.id},${i},${!!tv})">🗑</button>
@@ -2359,7 +2382,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (c)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (d)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
