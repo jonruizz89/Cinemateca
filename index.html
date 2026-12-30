@@ -951,7 +951,7 @@ function placeTap(el,id,tv,eid){
 }
 
 /* ============ COLECCIÓN ============ */
-let colFilters={text:'',genre:'',format:'',watched:'',loc:'',list:'',extra:null,sort:'dateAdded',dir:-1};
+let colFilters={text:'',genre:'',format:'',type:'',watched:'',loc:'',list:'',extra:null,sort:'dateAdded',dir:-1};
 function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
   const M=x=>x.m||x,E=x=>x.m?x.e:null;
   const v=x=>{
@@ -979,6 +979,19 @@ function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
     return c*dir||(M(a).title||'').localeCompare(M(b).title||'','es',{numeric:true})||sea(a)-sea(b);
   });
 }
+/* Tipo de edición: un pack en steelbook cuenta como las dos cosas */
+const TIPO_RE={Steelbook:/steel\s*-?book/i,Digibook:/digi\s*-?book/i,Mediabook:/media\s*-?book/i,Digipak:/digi\s*-?pac?k/i,Slipcover:/slip\s*-?(?:cover|case)/i};
+function hasType(e,t){
+  if(!e)return false;
+  if(t==='Pack/Box Set')return !!e.pid||e.type===t;
+  return (e.type||'Estándar')===t||(!!TIPO_RE[t]&&TIPO_RE[t].test((e.notes||'')+' '+(e.pname||'')));
+}
+function typeOptions(sel){
+  const b=boxes();
+  return EDICIONES.map(t=>[t,b.filter(x=>hasType(x.e,t)).length]).filter(([t,n])=>n||t===sel)
+    .sort((a,b)=>(b[0]==='Pack/Box Set')-(a[0]==='Pack/Box Set'))
+    .map(([t,n])=>`<option value="${t}" ${t===sel?'selected':''}>${t==='Pack/Box Set'?'📦 Packs':t} (${n})</option>`).join('');
+}
 function filterControls(prefix,f,showFormat){
   const allGenres=[...new Set([...S.collection,...S.wishlist].flatMap(m=>m.genres||[]))].sort();
   return `<div class="toolbar">
@@ -990,6 +1003,9 @@ function filterControls(prefix,f,showFormat){
     ${showFormat?`<select onchange="${prefix}F('format',this.value)">
       <option value="">Formato: todos</option>
       ${FORMATOS.map(x=>`<option ${f.format===x?'selected':''}>${x}</option>`).join('')}
+    </select>
+    <select aria-label="Tipo de edición" onchange="${prefix}F('type',this.value)">
+      <option value="">Edición: todas</option>${typeOptions(f.type)}
     </select>
     <select onchange="${prefix}F('watched',this.value)">
       <option value="">Con y sin nota</option>
@@ -1030,6 +1046,7 @@ function applyFilters(arr,f){
     (!f.extra||matchExtra(m,f.extra)) &&
     (!f.genre||(m.genres||[]).includes(f.genre)) &&
     (!f.format||(!!e&&e.format===f.format)) &&
+    (!f.type||hasType(e,f.type)) &&
     (!f.watched||isWatched(m)===(f.watched==='1')) &&
     (!f.list||(f.list==='__sin'?!listsOf(m,e).length:listsOf(m,e).some(l=>l.id===f.list))) &&
     (!f.loc||(f.loc==='__sin'?!loc:loc===f.loc));
@@ -1067,11 +1084,11 @@ function colShown(all){
 }
 /* Cuántos resultados hay con los filtros puestos */
 function colCountHTML(shown){
-  const F=colFilters;if(!(F.text||F.genre||F.format||F.watched||F.loc||F.list||F.extra))return '';
+  const F=colFilters;if(!(F.text||F.genre||F.format||F.type||F.watched||F.loc||F.list||F.extra))return '';
   const n=shown.length,t=new Set(shown.flatMap(x=>x.pack?x.pack.items.map(i=>i.m):[x.m])).size;
   return `<div class="colres"><span role="status"><b>${n}</b> resultado${n===1?'':'s'}${n&&t!==n?` · ${t} título${t===1?'':'s'}`:''}</span><button class="btn2 btn-sm" onclick="clearCol()">✕ Quitar filtros</button></div>`;
 }
-function clearCol(){colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',list:'',extra:null};renderColeccion();}
+function clearCol(){colFilters={...colFilters,text:'',genre:'',format:'',type:'',watched:'',loc:'',list:'',extra:null};renderColeccion();}
 function renderColeccion(){
   const el=$('tab-coleccion');
   el.classList.toggle('placing',!!placing);
@@ -2114,11 +2131,11 @@ function matchExtra(m,x){
   return x.t==='s'?!!c.s&&c.s[0]===x.v:(c[x.t]||[]).some(p=>p[0]===x.v);
 }
 function showMine(t,v,label){
-  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',list:'',extra:{t,v,label}};
+  colFilters={...colFilters,text:'',genre:'',format:'',type:'',watched:'',loc:'',list:'',extra:{t,v,label}};
   currentTab='coleccion';closeModal();showTab('coleccion');window.scrollTo(0,0);
 }
 function showBy(k,v){
-  colFilters={...colFilters,text:'',genre:'',format:'',watched:'',loc:'',list:'',extra:null,[k]:v};
+  colFilters={...colFilters,text:'',genre:'',format:'',type:'',watched:'',loc:'',list:'',extra:null,[k]:v};
   showTab('coleccion');window.scrollTo(0,0);
 }
 /* Películas que tienes: en la colección o marcadas a mano (p. ej. dentro de un pack) */
@@ -2373,7 +2390,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (f)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (g)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
