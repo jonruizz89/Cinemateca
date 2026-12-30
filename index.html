@@ -38,6 +38,11 @@ h2{font-size:19px;margin-bottom:14px}
 h3{font-size:16px;margin:18px 0 10px;color:var(--acc)}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:16px}
 .toolbar input[type=text]{flex:1;min-width:160px}
+.srch{position:relative;display:flex;flex:1;min-width:160px}
+.toolbar .srch input[type=text]{width:100%;min-width:0;padding-right:36px}
+.sx{position:absolute;right:0;top:0;bottom:0;width:36px;background:none;border:none;color:var(--txt2);font-size:14px;padding:0}
+.sx:hover{color:var(--txt)}
+.srch input:placeholder-shown+.sx{display:none}
 .btn{background:var(--acc);color:#1a1a1a;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:14px}
 .btn:hover{background:var(--acc2)}
 .btn2{background:var(--bg3);color:var(--txt);border:1px solid var(--border);border-radius:8px;padding:8px 14px;font-weight:600;font-size:14px}
@@ -953,12 +958,14 @@ function placeTap(el,id,tv,eid){
 
 /* ============ COLECCIÓN ============ */
 let colFilters={text:'',genre:'',format:'',type:'',watched:'',loc:'',list:'',extra:null,sort:'dateAdded',dir:-1};
+/* Para ordenar por título no cuentan los signos del principio: «¿Quién engañó…?» va en la Q */
+const sortTitle=t=>{t=(t||'').toLowerCase();return t.replace(/^[^a-z0-9\u00c0-\u024f\u0370-\uffff]+/,'')||t;};
 function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
   const M=x=>x.m||x,E=x=>x.m?x.e:null;
   const v=x=>{
     const m=M(x),e=E(x);
     switch(sort){
-      case 'title':return (m.title||'').toLowerCase();
+      case 'title':return sortTitle(m.title);
       case 'year':return +m.year||0;
       case 'rating':return m.tmdbRating||0;
       case 'country':return m.country||'';
@@ -977,7 +984,7 @@ function sortMovies(arr,sort,dir){ // admite películas sueltas o entradas {m,e}
     if(vacio(x)!==vacio(y))return vacio(x)?1:-1; // sin dato, siempre al final
     const c=typeof x==='string'?x.localeCompare(y,'es',{numeric:true}):(x<y?-1:x>y?1:0);
     // empate: juntas las del mismo título y por temporada
-    return c*dir||(M(a).title||'').localeCompare(M(b).title||'','es',{numeric:true})||sea(a)-sea(b);
+    return c*dir||sortTitle(M(a).title).localeCompare(sortTitle(M(b).title),'es',{numeric:true})||sea(a)-sea(b);
   });
 }
 /* Tipo de edición: un pack en steelbook cuenta como las dos cosas */
@@ -996,7 +1003,7 @@ function typeOptions(sel){
 function filterControls(prefix,f,showFormat){
   const allGenres=[...new Set([...S.collection,...S.wishlist].flatMap(m=>m.genres||[]))].sort();
   return `<div class="toolbar">
-    <input type="text" id="${prefix}-text" placeholder="${showFormat?'Título, director o actor…':'Filtrar por título…'}" value="${esc(f.text)}" oninput="${prefix}F('text',this.value)">
+    <span class="srch"><input type="text" id="${prefix}-text" placeholder="${showFormat?'Título, director o actor…':'Filtrar por título…'}" value="${esc(f.text)}" oninput="${prefix}F('text',this.value)"><button type="button" class="sx" aria-label="Borrar el texto" title="Borrar el texto" onclick="clearInput(this)">✕</button></span>
     ${showFormat?'':`<select onchange="${prefix}F('genre',this.value)">
       <option value="">Género: todos</option>
       ${allGenres.map(g=>`<option ${f.genre===g?'selected':''}>${esc(g)}</option>`).join('')}
@@ -1075,6 +1082,7 @@ async function loadSeasonPosters(){
 /* Al escribir en un buscador se espera a que pares un momento, para no frenar el teclado */
 let typeTimer=null;
 function typing(fn){const tab=currentTab;clearTimeout(typeTimer);typeTimer=setTimeout(()=>{if(currentTab===tab)fn();},220);}
+function clearInput(b){const i=b.previousElementSibling;i.value='';i.focus();i.dispatchEvent(new Event('input'));}
 function keepFocus(id,render){
   const pos=$(id)&&$(id).selectionStart;
   render();
@@ -1437,8 +1445,8 @@ function renderBuscar(){
       <button class="chip ${searchType==='pack'?'on':''}" onclick="setSearchType('pack')">📦 Packs y sagas</button>
     </div>
     <div class="toolbar">
-      <input type="text" id="search-input" placeholder="${searchType==='pack'?'Nombre de la saga… (ej. James Bond)':searchType==='tv'?'Título de la serie… (ej. Breaking Bad)':'Título de la película… (ej. Dune, El Padrino)'}" value="${esc(lastSearch)}"
-        onkeydown="if(event.key==='Enter')doSearch()">
+      <span class="srch"><input type="text" id="search-input" placeholder="${searchType==='pack'?'Nombre de la saga… (ej. James Bond)':searchType==='tv'?'Título de la serie… (ej. Breaking Bad)':'Título de la película… (ej. Dune, El Padrino)'}" value="${esc(lastSearch)}"
+        onkeydown="if(event.key==='Enter')doSearch()"><button type="button" class="sx" aria-label="Borrar el texto" title="Borrar el texto" onclick="clearInput(this)">✕</button></span>
       <button class="btn" onclick="doSearch()">Buscar</button>
       ${searchType==='movie'?'<button class="btn2" onclick="openScanner()">📷 Código de barras</button>':''}
     </div>
@@ -1911,8 +1919,8 @@ async function renderSeries(){
     .sort((a,b)=>a.nextEp.airDate<b.nextEp.airDate?-1:1);
   // Capítulos recién emitidos (últimos 7 días) aún sin ver
   const recientes=S.series.filter(r=>r.lastEp&&r.lastEp.airDate>=hace7&&r.lastEp.airDate<=hoy&&!(r.eps||{})[epKey(r.lastEp.s,r.lastEp.e)]);
-  const pendientes=S.series.filter(r=>!seriesStats(r).upToDate).sort((a,b)=>a.title.localeCompare(b.title));
-  const alDia=S.series.filter(r=>seriesStats(r).upToDate).sort((a,b)=>a.title.localeCompare(b.title));
+  const pendientes=S.series.filter(r=>!seriesStats(r).upToDate).sort((a,b)=>sortTitle(a.title).localeCompare(sortTitle(b.title),'es',{numeric:true}));
+  const alDia=S.series.filter(r=>seriesStats(r).upToDate).sort((a,b)=>sortTitle(a.title).localeCompare(sortTitle(b.title),'es',{numeric:true}));
   const totalVistos=S.series.reduce((s,r)=>s+Object.keys(r.eps||{}).length,0);
   el.innerHTML=`
     <div class="toolbar"><h2 style="margin:0;flex:1">Mis series</h2>
@@ -2254,7 +2262,7 @@ function renderRank(){
   const el=$('rank');if(!el)return;
   const rows=rankRows(),lim=rk.all||rk.text?300:12;
   el.innerHTML=`<div class="chips">${[['d','🎬 Directores'],['a','🎭 Actores'],['s','🗂️ Sagas']].map(([t,l])=>`<button class="chip ${rk.t===t?'on':''}" onclick="rkSet('t','${t}')">${l}</button>`).join('')}</div>
-    <div class="toolbar"><input type="text" id="rk-text" placeholder="Buscar ${rk.t==='s'?'saga':'nombre'}…" value="${esc(rk.text)}" oninput="rkSet('text',this.value)">
+    <div class="toolbar"><span class="srch"><input type="text" id="rk-text" placeholder="Buscar ${rk.t==='s'?'saga':'nombre'}…" value="${esc(rk.text)}" oninput="rkSet('text',this.value)"><button type="button" class="sx" aria-label="Borrar el texto" title="Borrar el texto" onclick="clearInput(this)">✕</button></span>
       <select onchange="rkSet('sort',this.value)"><option value="n" ${rk.sort==='n'?'selected':''}>Más películas</option>${rk.t==='a'?'':`<option value="pct" ${rk.sort==='pct'?'selected':''}>Más completos</option>`}<option value="name" ${rk.sort==='name'?'selected':''}>Nombre</option></select></div>
     ${rows.slice(0,lim).map(x=>`<button class="rank" onclick="openPerson('${rk.t}',${x.id})">
       ${x.pic?`<img class="av" loading="lazy" src="${IMGP+x.pic}" alt="">`:`<span class="av">${rk.t==='s'?'🗂️':'👤'}</span>`}
@@ -2402,7 +2410,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (h)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (i)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
