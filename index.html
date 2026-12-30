@@ -318,14 +318,33 @@ function isWatched(m){return !!(inCollection(m.id,m.tv)||m).vote;}
 function voteOpts(m){return `<option value="">–</option>${[10,9,8,7,6,5,4,3,2,1].map(n=>`<option ${m.vote===n?'selected':''}>${n}</option>`).join('')}`;}
 function packVote(items){const v=items.map(x=>x.m.vote).filter(Boolean);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1).replace('.0','').replace('.',','):'–';}
 let LI=null; // índice de listas por título (se rehace al guardar)
+/* Base de la sincronización: la última versión común con la nube. Cada pestaña guarda la SUYA en memoria; en disco
+   van siempre en pareja los datos y su base (firma), para que una pestaña antigua no deshaga lo que hizo otra. */
+let baseStr='',baseId='',myUpd=0,myLast=0;
+function sello(t){let h=5381;for(let i=0;i<t.length;i++)h=Math.imul(h,33)^t.charCodeAt(i);return (h>>>0).toString(36)+'.'+t.length;}
+function diskSig(){try{return JSON.parse(localStorage.getItem('cinemateca_sig'))||{};}catch(e){return {};}}
+function loadBase(raw){
+  myUpd=+localStorage.getItem('cinemateca_updated')||0;myLast=+localStorage.getItem('cinemateca_lastsync')||0;
+  const g=diskSig(),b=localStorage.getItem('cinemateca_base2')||'',old=localStorage.getItem('cinemateca_base')||'';
+  if(g.s===sello(raw)&&(g.b||'')===(b?sello(b):''))baseStr=b;
+  else baseStr=old; // datos escritos por una versión anterior de la app: su base es la antigua
+  baseId=baseStr?sello(baseStr):'';
+  if(old)localStorage.removeItem('cinemateca_base');
+}
+function persist(){
+  const t=JSON.stringify(S);
+  if((diskSig().b||'')!==baseId){if(baseStr)localStorage.setItem('cinemateca_base2',baseStr);else localStorage.removeItem('cinemateca_base2');}
+  localStorage.setItem('cinemateca',t);
+  localStorage.setItem('cinemateca_sig',JSON.stringify({s:sello(t),b:baseId}));
+}
 let S = load();
 function load(){
   try{
-    const d=JSON.parse(localStorage.getItem('cinemateca'));
-    if(d)return withDefaults(d);
+    const raw=localStorage.getItem('cinemateca'),d=JSON.parse(raw);
+    if(d){const v=withDefaults(d);loadBase(raw);return v;}
   }catch(e){}
   // sin datos locales no puede haber base de sincronización: parecería que se ha borrado todo
-  try{localStorage.removeItem('cinemateca_base');}catch(e){}
+  try{['_base','_base2','_sig'].forEach(k=>localStorage.removeItem('cinemateca'+k));}catch(e){}
   return clone(DEFAULTS);
 }
 function save(skipSync){
@@ -335,8 +354,8 @@ function save(skipSync){
     if(l.movies.some(gone))l.movies=l.movies.filter(x=>!gone(x));
   });
   try{
-    localStorage.setItem('cinemateca',JSON.stringify(S));
-    if(!skipSync)localStorage.setItem('cinemateca_updated',Date.now());
+    if(!skipSync)localStorage.setItem('cinemateca_updated',myUpd=Date.now());
+    persist();
   }catch(e){toast('⚠️ No se pudo guardar: almacenamiento del navegador lleno');}
   if(!skipSync)scheduleSync();
   renderNav();
@@ -2388,7 +2407,7 @@ create policy "cada usuario solo su fila"
         <button class="btn2" onclick="exportData()">⬇️ Exportar JSON</button>
         <button class="btn2" onclick="$('import-file').click()">⬆️ Importar JSON</button>
         <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(this)">
-        <button class="btn-danger" onclick="if(confirm('¿Borrar los datos de ESTE dispositivo y cerrar sesión? La copia de la nube no se toca.')){['','_base','_session','_updated','_lastsync','_ean','_cred','_ppl','_view','_recent'].forEach(k=>localStorage.removeItem('cinemateca'+k));location.reload()}">Borrar todo</button>
+        <button class="btn-danger" onclick="if(confirm('¿Borrar los datos de ESTE dispositivo y cerrar sesión? La copia de la nube no se toca.')){['','_base','_base2','_sig','_session','_updated','_lastsync','_ean','_cred','_ppl','_view','_recent'].forEach(k=>localStorage.removeItem('cinemateca'+k));location.reload()}">Borrar todo</button>
       </div>
     </div>
     <div class="settings-box">
@@ -2410,7 +2429,7 @@ Cazafantasmas (1-3)	Blu-Ray"></textarea>
       <div id="tvt-progress"></div>
     </div>
     <div class="settings-box">
-      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (i)</p>
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:8px">Cinemateca · versión 30-12-2026 (j)</p>
       <h3 style="margin-top:0">Cómo obtener las claves</h3>
       <ol style="font-size:13.5px;color:var(--txt2);padding-left:18px;line-height:1.8">
         <li><b>TMDB</b>: crea cuenta en themoviedb.org → Ajustes → API → solicita una clave (uso personal, aprobación inmediata). Copia la «API Key» (v3).</li>
@@ -2673,6 +2692,7 @@ function setSession(d){
 }
 async function ensureToken(){
   if(!session)return null;
+  try{const d=JSON.parse(localStorage.getItem('cinemateca_session'));if(d&&d.sub===session.sub&&d.exp>session.exp)session=d;}catch(e){} // otra pestaña ya la renovó
   if(Date.now()<session.exp)return session;
   try{
     const d=await supaAuth('token?grant_type=refresh_token',{refresh_token:session.refresh_token});
@@ -2755,7 +2775,7 @@ function mergeState(b,l,r,preferLocal){
 }
 function cloudCopy(s){const c=clone(s);delete c.settings.supaUrl;delete c.settings.supaKey;return c;}
 function readBase(){
-  try{const b=JSON.parse(localStorage.getItem('cinemateca_base'));return b&&b.sub===session.sub?normEditions(b.data):null;}catch(e){return null;}
+  try{const b=JSON.parse(baseStr||'null');return b&&b.sub===session.sub?normEditions(b.data):null;}catch(e){return null;}
 }
 async function pullSync(){
   if(!session||!supaCfg())return;
@@ -2771,7 +2791,7 @@ async function pullSync(){
       let sent=cloudCopy(S);
       if(row){
         const remote=cloudCopy(withDefaults(row.data));
-        const last=+localStorage.getItem('cinemateca_lastsync')||0,upd=+localStorage.getItem('cinemateca_updated')||0;
+        const last=myLast,upd=myUpd;
         const merged=mergeState(readBase(),sent,remote,last>0&&upd>last);
         if(canon(merged)!==canon(sent)){
           const {supaUrl,supaKey}=S.settings;
@@ -2790,8 +2810,9 @@ async function pullSync(){
         catch(e){if(e.status!==409)throw e;}
       }
       if(done){
-        localStorage.setItem('cinemateca_base',JSON.stringify({sub,data:sent}));
-        localStorage.setItem('cinemateca_lastsync',Date.now());
+        const nb=JSON.stringify({sub,data:sent});
+        if(nb!==baseStr||diskSig().b!==baseId){baseStr=nb;baseId=sello(nb);persist();}
+        localStorage.setItem('cinemateca_lastsync',myLast=Date.now());
       }
     }
     if(!done){syncAgain=true;}
